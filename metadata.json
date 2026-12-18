@@ -1,0 +1,6 @@
+{
+  "name": "DARK-PLAYER",
+  "description": "One UI-inspired native Android local music player with Media3 background playback, synced lyrics, equalizer, and Jetpack Glance widget.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
