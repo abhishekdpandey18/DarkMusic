@@ -18,6 +18,7 @@ import com.example.data.local.SearchHistoryEntity
 import com.example.data.local.SkinSlotEntity
 import com.example.data.local.TrackOverrideEntity
 import com.example.data.local.TrackStatsEntity
+import com.example.data.media.DemoMusicCatalog
 import com.example.data.media.LyricsParser
 import com.example.data.media.MediaStoreScanner
 import com.example.data.media.SafAudioScanner
@@ -45,10 +46,20 @@ class MusicRepository(
     private val dao: DarkPlayerDao,
     private val scanner: MediaStoreScanner,
     private val safScanner: SafAudioScanner,
-    private val lyricsParser: LyricsParser
+    private val lyricsParser: LyricsParser,
+    private val demoTracks: List<Track> = emptyList()
 ) {
     private val _rawTracks = MutableStateFlow<List<Track>>(emptyList())
     val rawTracks: StateFlow<List<Track>> = _rawTracks.asStateFlow()
+
+    private val _showDemoTracks = MutableStateFlow(true)
+
+    fun setShowDemoTracks(enabled: Boolean) {
+        _showDemoTracks.value = enabled
+    }
+
+    fun getAllRawTracksIncludingDemo(): List<Track> =
+        if (_showDemoTracks.value) demoTracks + _rawTracks.value else _rawTracks.value
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -94,7 +105,9 @@ class MusicRepository(
     }
 
     val allTracksEnriched: Flow<List<Track>> = combine(
-        _rawTracks,
+        combine(_rawTracks, _showDemoTracks) { raw, showDemo ->
+            if (showDemo) demoTracks + raw else raw
+        },
         favoriteIds,
         dao.observeTrackStats(),
         dao.observeTrackOverrides(),
@@ -314,9 +327,11 @@ class MusicRepository(
         refreshLibrary()
     }
 
-    suspend fun enrichTechnicalDetails(track: Track): Track = scanner.enrichTechnicalDetails(track)
+    suspend fun enrichTechnicalDetails(track: Track): Track =
+        if (track.isDemo) track else scanner.enrichTechnicalDetails(track)
 
-    suspend fun loadLyrics(track: Track): List<LyricLine> = lyricsParser.loadLyricsForTrack(track)
+    suspend fun loadLyrics(track: Track): List<LyricLine> =
+        if (track.isDemo) DemoMusicCatalog.demoLyricsFor(track.id) else lyricsParser.loadLyricsForTrack(track)
 
     suspend fun toggleFavorite(trackId: Long, currentlyFavorite: Boolean) {
         if (currentlyFavorite) dao.deleteFavorite(trackId)

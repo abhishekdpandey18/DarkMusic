@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,7 +63,10 @@ import com.example.DarkPlayerApplication
 import com.example.domain.model.ThemeModeOption
 import com.example.service.DarkPlayerMediaService
 import com.example.ui.components.AlbumArtImage
+import com.example.ui.theme.AdaptiveDarkScrim
 import com.example.ui.theme.DarkPlayerTheme
+import com.example.ui.theme.LightReadableInk
+import com.example.ui.theme.ensureReadableOn
 import com.google.common.util.concurrent.ListenableFuture
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -204,10 +208,13 @@ private fun LockScreenCardContent(
     onDismiss: () -> Unit
 ) {
     val clockText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    val bgColor = MaterialTheme.colorScheme.background
+    val onLockPrimary = ensureReadableOn(bgColor, preferred = MaterialTheme.colorScheme.onBackground, lightCandidate = LightReadableInk)
+    val onLockSecondary = ensureReadableOn(bgColor, preferred = MaterialTheme.colorScheme.onSurfaceVariant, lightCandidate = Color(0xFFD5DAE6))
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(bgColor)
     ) {
         if (blurBackdrop && artUri != null) {
             AlbumArtImage(
@@ -219,7 +226,21 @@ private fun LockScreenCardContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .blur(48.dp)
-                    .alpha(0.35f)
+                    .alpha(0.38f)
+            )
+            // Adaptive protective scrim so white/bright album covers never wash out lock-screen text
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                AdaptiveDarkScrim.copy(alpha = 0.72f),
+                                AdaptiveDarkScrim.copy(alpha = 0.48f),
+                                AdaptiveDarkScrim.copy(alpha = 0.80f)
+                            )
+                        )
+                    )
             )
         }
         Column(
@@ -234,7 +255,7 @@ private fun LockScreenCardContent(
             Text(
                 text = clockText,
                 style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Light),
-                color = Color.White
+                color = onLockPrimary
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -252,7 +273,7 @@ private fun LockScreenCardContent(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
+                    color = onLockPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -261,7 +282,7 @@ private fun LockScreenCardContent(
                 Text(
                     text = artist,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = onLockSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
@@ -273,7 +294,7 @@ private fun LockScreenCardContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onPrev) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(38.dp))
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = onLockPrimary, modifier = Modifier.size(38.dp))
                     }
                     Surface(
                         shape = CircleShape,
@@ -293,7 +314,7 @@ private fun LockScreenCardContent(
                         }
                     }
                     IconButton(onClick = onNext) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(38.dp))
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = onLockPrimary, modifier = Modifier.size(38.dp))
                     }
                 }
             }
@@ -302,9 +323,9 @@ private fun LockScreenCardContent(
                 onClick = onDismiss,
                 shape = RoundedCornerShape(24.dp)
             ) {
-                Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.LockOpen, contentDescription = null, tint = onLockPrimary, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.padding(4.dp))
-                Text("Dismiss", color = Color.White)
+                Text("Dismiss", color = onLockPrimary)
             }
         }
     }

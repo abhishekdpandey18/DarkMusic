@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import com.example.domain.model.ThemeModeOption
 import com.example.ui.screens.MainPlayerShell
 import com.example.ui.screens.RamProfileOnboardingScreen
 import com.example.ui.theme.DarkPlayerTheme
+import com.example.ui.theme.LocalReportSystemBarLight
 import com.example.ui.viewmodel.MusicViewModel
 
 class MainActivity : ComponentActivity() {
@@ -79,6 +81,14 @@ class MainActivity : ComponentActivity() {
             val playback by musicViewModel.playbackState.collectAsStateWithLifecycle()
 
             var permissionGranted by remember { mutableStateOf(hasAudioPermission()) }
+            val launchTarget = remember(intent) {
+                when (intent?.action) {
+                    "com.aistudio.darkplayer.vxkmtp.SHORTCUT_PLAY" -> "play"
+                    "com.aistudio.darkplayer.vxkmtp.SHORTCUT_SEARCH" -> "search"
+                    "com.aistudio.darkplayer.vxkmtp.SHORTCUT_WRAPPED" -> "wrapped"
+                    else -> intent?.getStringExtra(com.example.audio.AutomationReceiver.EXTRA_LAUNCH_TARGET)
+                }
+            }
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -98,10 +108,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Keep system status/nav bar icon luminance matched to active theme
+            var systemBarLightOverride by remember { mutableStateOf<Boolean?>(null) }
+
+            // Keep system status/nav bar icon luminance matched to active theme & backdrop luminance
             val view = LocalView.current
             val systemDark = isSystemInDarkTheme()
-            val isLightChrome = when {
+            val isLightChrome = systemBarLightOverride ?: when {
                 onboardingState is OnboardingState.Loading -> !systemDark
                 prefs.themeMode == ThemeModeOption.LIGHT -> true
                 prefs.themeMode == ThemeModeOption.SYSTEM -> !systemDark
@@ -116,12 +128,16 @@ class MainActivity : ComponentActivity() {
             }
 
             if (onboardingState !is OnboardingState.Loading) {
-                DarkPlayerTheme(
-                    themeMode = prefs.themeMode,
-                    accentOption = prefs.accentOption,
-                    skinConfig = prefs.skin,
-                    dynamicAlbumAccent = playback.paletteColors?.vibrant
+                CompositionLocalProvider(
+                    LocalReportSystemBarLight provides { override -> systemBarLightOverride = override }
                 ) {
+                    DarkPlayerTheme(
+                        themeMode = prefs.themeMode,
+                        accentOption = prefs.accentOption,
+                        skinConfig = prefs.skin,
+                        dynamicAlbumAccent = playback.paletteColors?.vibrant,
+                        colorBlindPalette = prefs.studio.colorBlindPalette
+                    ) {
                     AnimatedContent(
                         targetState = onboardingState,
                         transitionSpec = {
@@ -143,6 +159,7 @@ class MainActivity : ComponentActivity() {
                                 MainPlayerShell(
                                     viewModel = musicViewModel,
                                     hasAudioPermission = permissionGranted,
+                                    initialLaunchTarget = launchTarget,
                                     onRequestPermission = {
                                         val toRequest = buildList {
                                             add(requiredAudioPermission())
@@ -163,6 +180,7 @@ class MainActivity : ComponentActivity() {
                             OnboardingState.Loading -> Unit
                         }
                     }
+                }
                 }
             }
         }

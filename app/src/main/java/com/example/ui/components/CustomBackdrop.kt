@@ -76,9 +76,20 @@ fun CustomGalleryBackdropLayer(
     if (skin.customBgUri.isBlank()) return
     val context = LocalContext.current
     val parsedUri = remember(skin.customBgUri) { Uri.parse(skin.customBgUri) }
-    val colorFilter = remember(skin.bgSaturation) {
-        val matrix = ColorMatrix().apply { setToSaturation(skin.bgSaturation.coerceIn(0f, 2f)) }
-        ColorFilter.colorMatrix(matrix)
+    val colorFilter = remember(skin.bgSaturation, skin.bgContrast) {
+        val sat = ColorMatrix().apply { setToSaturation(skin.bgSaturation.coerceIn(0f, 2f)) }
+        val c = skin.bgContrast.coerceIn(0.6f, 1.8f)
+        val t = (1f - c) * 127.5f
+        val contrast = ColorMatrix(
+            floatArrayOf(
+                c, 0f, 0f, 0f, t,
+                0f, c, 0f, 0f, t,
+                0f, 0f, c, 0f, t,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        sat.timesAssign(contrast)
+        ColorFilter.colorMatrix(sat)
     }
     val blurModifier = if (allowRealTimeBlur && skin.bgBlurDp > 0.5f) {
         Modifier.blur(skin.bgBlurDp.coerceIn(0f, 48f).dp)
@@ -113,7 +124,7 @@ fun CustomGalleryBackdropLayer(
                     }
                 }
             }
-            BgCropMode.FILL, BgCropMode.FIT -> {
+            BgCropMode.FILL, BgCropMode.FIT, BgCropMode.PAN_PARALLAX, BgCropMode.TOP_ALIGNED -> {
                 val request = remember(context, parsedUri, allowRealTimeBlur) {
                     ImageRequest.Builder(context)
                         .data(parsedUri)
@@ -121,11 +132,21 @@ fun CustomGalleryBackdropLayer(
                         .crossfade(false)
                         .build()
                 }
+                val contentScale = when (skin.bgCropMode) {
+                    BgCropMode.FIT -> ContentScale.Fit
+                    else -> ContentScale.Crop
+                }
+                val alignment = if (skin.bgCropMode == BgCropMode.TOP_ALIGNED) {
+                    androidx.compose.ui.Alignment.TopCenter
+                } else {
+                    androidx.compose.ui.Alignment.Center
+                }
                 AsyncImage(
                     model = request,
                     contentDescription = null,
                     colorFilter = colorFilter,
-                    contentScale = if (skin.bgCropMode == BgCropMode.FILL) ContentScale.Crop else ContentScale.Fit,
+                    contentScale = contentScale,
+                    alignment = alignment,
                     modifier = Modifier
                         .fillMaxSize()
                         .then(blurModifier)
@@ -141,4 +162,46 @@ fun CustomGalleryBackdropLayer(
             )
         }
     }
+}
+
+/**
+ * Samples a tiny 32x32 software bitmap of [uriString] off the main thread to estimate
+ * average perceptual luminance (0.0 = pure black, 1.0 = pure white) for contrast-safe
+ * text, scrims, and system status/navigation bar icon appearance.
+ */
+@Composable
+fun rememberImageLuminance(uriString: String?): Float? {
+    val context = LocalContext.current
+    var luminance by remember(uriString) { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(uriString) {
+        if (uriString.isNullOrBlank()) {
+            luminance = null
+            return@LaunchedEffect
+        }
+        luminance = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = ImageRequest.Builder(context)
+                    .data(Uri.parse(uriString))
+                    .size(32)
+                    .allowHardware(false)
+                    .build()
+                val res = context.imageLoader.execute(req)
+                if (res is SuccessResult) {
+                    val bmp = res.drawable.toBitmap(32, 32)
+                    var sum = 0.0
+                    var count = 0
+                    val step = 2
+                    for (y in 0 until bmp.height step step) {
+                        for (x in 0 until bmp.width step step) {
+                            sum += androidx.core.graphics.ColorUtils.calculateLuminance(bmp.getPixel(x, y))
+                            count++
+                        }
+                    }
+                    if (count > 0) (sum / count).toFloat() else null
+                } else null
+            }.getOrNull()
+        }
+    }
+    return luminance
 }

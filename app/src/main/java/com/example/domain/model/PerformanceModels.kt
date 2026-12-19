@@ -108,7 +108,16 @@ data class DspTelemetry(
     val slowFrameCount: Long = 0L,
     val activeFilterCount: Int = 0,
     val sampleRateHz: Int = 0,
-    val bufferMs: Int = 500
+    val bufferMs: Int = 500,
+    val bufferUnderrunCount: Long = 0L,
+    val autoHeadroomDb: Float = 0f,
+    val limiterGainReductionDb: Float = 0f,
+    val limiterOverloadCount: Long = 0L,
+    val internalPrecisionLabel: String = "64-bit Float",
+    val outputEncodingLabel: String = "PCM 16-bit",
+    val pureDirectActive: Boolean = false,
+    val nanGuardCount: Long = 0L,
+    val activeNodesSummary: String = "Flat"
 )
 
 @Immutable

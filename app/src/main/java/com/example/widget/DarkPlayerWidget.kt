@@ -127,8 +127,9 @@ class DarkPlayerWidget : GlanceAppWidget() {
         }.getOrDefault(Color(0xFF2E7DFF))
 
         val bgColor = baseBg.copy(alpha = state.alpha.coerceIn(0.2f, 1f))
-        val titleColor = if (isLight) Color(0xFF121318) else Color(0xFFF4F5F8)
-        val subtitleColor = if (isLight) Color(0xFF5A6070) else Color(0xFF9BA0AE)
+        val onAccentColor = com.example.ui.theme.ensureReadableOn(accentColor, lightCandidate = Color(0xFFFFFFFF), darkCandidate = Color(0xFF111113))
+        val titleColor = com.example.ui.theme.ensureReadableOn(baseBg, preferred = if (isLight) Color(0xFF121318) else Color(0xFFF4F5F8))
+        val subtitleColor = com.example.ui.theme.ensureReadableOn(baseBg, preferred = if (isLight) Color(0xFF474C5A) else Color(0xFFB5BBC9))
 
         val prevIntent = Intent(context, WidgetActionReceiver::class.java).apply {
             action = DarkPlayerMediaService.ACTION_WIDGET_PREV
@@ -176,7 +177,7 @@ class DarkPlayerWidget : GlanceAppWidget() {
                         ) {
                             Text(
                                 text = if (state.isPlaying) "⏸" else "▶",
-                                style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                style = TextStyle(color = ColorProvider(onAccentColor), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             )
                         }
                         Text(
@@ -239,7 +240,7 @@ class DarkPlayerWidget : GlanceAppWidget() {
                         Text(
                             text = if (state.isPlaying) "⏸" else "▶",
                             style = TextStyle(
-                                color = ColorProvider(Color.White),
+                                color = ColorProvider(onAccentColor),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )

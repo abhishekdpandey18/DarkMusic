@@ -19,10 +19,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.CommandButton
@@ -59,12 +61,27 @@ class DarkPlayerMediaService : MediaSessionService() {
 
     private var latestPrefs: AppPreferences = AppPreferences()
     private var latestFavoriteIds: Set<Long> = emptySet()
+    private var latestHiddenFolders: Set<String> = emptySet()
     private var sleepJob: Job? = null
     private var stopAfterCurrentTrack: Boolean = false
     private var lastRecordedTrackId: Long = -1L
     private var lastWidgetSignature: String = ""
+    private var lastAppliedSpeed: Float = -1f
+    private var lastAppliedPitch: Float = Float.NaN
+    private var lastOffloadEnabled: Boolean? = null
     private var headsetReceiverRegistered = false
     private var screenOnReceiverRegistered = false
+
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onAudioUnderrun(
+            eventTime: AnalyticsListener.EventTime,
+            bufferSize: Int,
+            bufferSizeMs: Long,
+            elapsedSinceLastFeedMs: Long
+        ) {
+            (application as? DarkPlayerApplication)?.dspAudioProcessor?.incrementUnderrunCount()
+        }
+    }
 
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -112,6 +129,16 @@ class DarkPlayerMediaService : MediaSessionService() {
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val app = application as DarkPlayerApplication
+            app.playSessionTracker.onPlayingChanged(
+                isPlaying = isPlaying,
+                outputRouteType = app.audioRouteMonitor.currentRoute.value.type,
+                playbackSpeed = latestPrefs.dsp.playbackSpeed,
+                config = latestPrefs.wrapped,
+                hiddenFolders = latestHiddenFolders,
+                shortClipThresholdSec = latestPrefs.shortClipThresholdSeconds,
+                ignoreShortClips = latestPrefs.ignoreShortClipsEnabled
+            )
             syncWidgetState()
             if (isPlaying) {
                 recordCurrentTrackIfNeeded()
@@ -120,6 +147,26 @@ class DarkPlayerMediaService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val app = application as DarkPlayerApplication
+            val trackId = mediaItem?.mediaId?.toLongOrNull()
+            val track = trackId?.let { id -> app.musicRepository.getAllRawTracksIncludingDemo().firstOrNull { it.id == id } }
+            val wasSkip = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                app.playSessionTracker.onTrackCompleted()
+            }
+            if (latestPrefs.studio.vinylNeedleDropEnabled && track != null) {
+                app.dspAudioProcessor.triggerVinylNeedleDrop()
+            }
+            app.playSessionTracker.onTrackStartedOrChanged(
+                newTrack = track,
+                outputRouteType = app.audioRouteMonitor.currentRoute.value.type,
+                playbackSpeed = latestPrefs.dsp.playbackSpeed,
+                config = latestPrefs.wrapped,
+                hiddenFolders = latestHiddenFolders,
+                shortClipThresholdSec = latestPrefs.shortClipThresholdSeconds,
+                ignoreShortClips = latestPrefs.ignoreShortClipsEnabled,
+                wasSkip = wasSkip
+            )
             if (stopAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 stopAfterCurrentTrack = false
                 player.pause()
@@ -133,9 +180,31 @@ class DarkPlayerMediaService : MediaSessionService() {
             }
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+                oldPosition.mediaItemIndex == newPosition.mediaItemIndex
+            ) {
+                (application as DarkPlayerApplication).playSessionTracker.onSeek()
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED && stopAfterCurrentTrack) {
-                stopAfterCurrentTrack = false
+            if (playbackState == Player.STATE_ENDED) {
+                val app = application as DarkPlayerApplication
+                app.playSessionTracker.onTrackCompleted()
+                app.playSessionTracker.flushNow(
+                    config = latestPrefs.wrapped,
+                    hiddenFolders = latestHiddenFolders,
+                    shortClipThresholdSec = latestPrefs.shortClipThresholdSeconds,
+                    ignoreShortClips = latestPrefs.ignoreShortClipsEnabled
+                )
+                if (stopAfterCurrentTrack) {
+                    stopAfterCurrentTrack = false
+                }
             }
             syncWidgetState()
         }
@@ -159,7 +228,8 @@ class DarkPlayerMediaService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // Custom RenderersFactory injecting our real-time RBJ Biquad DSP AudioProcessor
+        // Custom RenderersFactory injecting our 64-bit Double RBJ Biquad DSP AudioProcessor
+        // Zero legacy android.media.audiofx stacking; float output enabled when hardware supports it
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context,
@@ -168,14 +238,15 @@ class DarkPlayerMediaService : MediaSessionService() {
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(dspProcessor))
-                    .setEnableFloatOutput(false)
+                    .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
             }
         }
 
+        // Layer 8: Anti-underrun buffer tuning for glitch-free background & hi-res FLAC decoding
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setBufferDurationsMs(20_000, 60_000, 2_000, 4_000)
             .build()
 
         player = ExoPlayer.Builder(this, renderersFactory)
@@ -186,6 +257,7 @@ class DarkPlayerMediaService : MediaSessionService() {
             .build()
 
         player.addListener(playerListener)
+        player.addAnalyticsListener(analyticsListener)
 
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
@@ -254,27 +326,58 @@ class DarkPlayerMediaService : MediaSessionService() {
         serviceScope.launch {
             app.preferencesRepository.preferences.collect { prefs ->
                 latestPrefs = prefs
+                app.musicRepository.setShowDemoTracks(prefs.studio.showDemoTracks)
                 app.applyRamTierBudgets(prefs.ramTier)
                 player.setHandleAudioBecomingNoisy(prefs.autoPauseOnDisconnect)
-                player.skipSilenceEnabled = prefs.skipSilence
-                val pitchMultiplier = 2.0.pow(prefs.dsp.pitchSemitones.toDouble() / 12.0).toFloat()
+                player.skipSilenceEnabled = prefs.skipSilence || prefs.dsp.silenceTrimmerEnabled
+                val targetSpeed = prefs.dsp.playbackSpeed.coerceIn(0.5f, 2f)
+                val targetPitch = 2.0.pow(prefs.dsp.pitchSemitones.toDouble() / 12.0).toFloat()
                     .coerceIn(0.5f, 2f)
-                player.playbackParameters = PlaybackParameters(
-                    prefs.dsp.playbackSpeed.coerceIn(0.5f, 2f),
-                    pitchMultiplier
-                )
+                // Avoid resetting PlaybackParameters on unrelated UI/EQ edits to prevent audio micro-glitches
+                if (targetSpeed != lastAppliedSpeed || targetPitch != lastAppliedPitch) {
+                    lastAppliedSpeed = targetSpeed
+                    lastAppliedPitch = targetPitch
+                    player.playbackParameters = PlaybackParameters(targetSpeed, targetPitch)
+                }
+                // Layer 8: Enable hardware offload only during untouched Pure Direct Bypass at 1.0x speed/pitch
+                val shouldOffload = prefs.dsp.pureDirectBypass &&
+                    kotlin.math.abs(targetSpeed - 1.0f) < 0.001f &&
+                    kotlin.math.abs(prefs.dsp.pitchSemitones) < 0.01f
+                if (shouldOffload != lastOffloadEnabled) {
+                    lastOffloadEnabled = shouldOffload
+                    runCatching {
+                        val offloadPrefs = AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(
+                                if (shouldOffload) {
+                                    AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                                } else {
+                                    AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                                }
+                            )
+                            .setIsGaplessSupportRequired(true)
+                            .build()
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setAudioOffloadPreferences(offloadPrefs)
+                            .build()
+                    }
+                }
                 dspProcessor.updateConfig(prefs.dsp)
-                val allowViz = prefs.skin.visualizerMode != VisualizerMode.OFF && !prefs.lightweightMode
+                val allowViz = !prefs.dsp.pureDirectBypass &&
+                    prefs.skin.visualizerMode != VisualizerMode.OFF &&
+                    !prefs.lightweightMode
                 dspProcessor.setVisualizerActive(allowViz)
+                dspProcessor.setBeatPulseActive(!prefs.dsp.pureDirectBypass && prefs.studio.beatPulseHapticsEnabled)
                 refreshReplayGain()
                 updateSessionCustomLayout()
                 syncWidgetState()
             }
         }
 
-        // Re-evaluate smart Auto-EQ whenever output route changes (BT / wired / USB / speaker)
+        // Re-evaluate smart Auto-EQ and notify tracker whenever output route changes (BT / wired / USB / speaker)
         serviceScope.launch {
-            app.audioRouteMonitor.currentRoute.collect {
+            app.audioRouteMonitor.currentRoute.collect { route ->
+                app.playSessionTracker.onOutputRouteChanged(route.type)
                 resolveAutoEqForCurrentState()
             }
         }
@@ -284,6 +387,13 @@ class DarkPlayerMediaService : MediaSessionService() {
             app.musicRepository.favoriteIds.collect { favs ->
                 latestFavoriteIds = favs
                 updateSessionCustomLayout()
+            }
+        }
+
+        // Keep hidden folder list cached for offline play session filtering
+        serviceScope.launch {
+            app.musicRepository.hiddenFolders.collect { hidden ->
+                latestHiddenFolders = hidden
             }
         }
 
@@ -324,19 +434,27 @@ class DarkPlayerMediaService : MediaSessionService() {
 
     private fun refreshReplayGain() {
         val app = application as DarkPlayerApplication
+        if (latestPrefs.dsp.pureDirectBypass) {
+            app.dspAudioProcessor.setReplayGain(0f, peakLinear = 1.0f)
+            return
+        }
         val mode = latestPrefs.dsp.replayGainMode
-        val rgDb = player.currentMediaItem?.mediaMetadata?.extras?.getFloat(EXTRA_REPLAY_GAIN_DB, 0f) ?: 0f
+        val extras = player.currentMediaItem?.mediaMetadata?.extras
+        val rgDb = extras?.getFloat(EXTRA_REPLAY_GAIN_DB, 0f) ?: 0f
+        val peakLinear = extras?.getFloat(EXTRA_REPLAY_GAIN_PEAK, 1.0f) ?: 1.0f
         val appliedDb = when (mode) {
             ReplayGainMode.OFF -> if (latestPrefs.smartVolume) -1.5f else 0f
-            ReplayGainMode.TRACK, ReplayGainMode.ALBUM, ReplayGainMode.SMART -> rgDb
+            ReplayGainMode.TRACK, ReplayGainMode.ALBUM, ReplayGainMode.SMART -> {
+                if (rgDb == 0f) 0f else rgDb + latestPrefs.dsp.replayGainPreampDb
+            }
         }
-        app.dspAudioProcessor.setReplayGainDb(appliedDb)
+        app.dspAudioProcessor.setReplayGain(appliedDb, peakLinear = peakLinear)
     }
 
     private fun resolveAutoEqForCurrentState() {
         val app = application as DarkPlayerApplication
         val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
-        val track = trackId?.let { id -> app.musicRepository.rawTracks.value.firstOrNull { it.id == id } }
+        val track = trackId?.let { id -> app.musicRepository.getAllRawTracksIncludingDemo().firstOrNull { it.id == id } }
         val deviceName = app.audioRouteMonitor.currentRoute.value.name
 
         serviceScope.launch {
@@ -368,7 +486,7 @@ class DarkPlayerMediaService : MediaSessionService() {
         lastRecordedTrackId = currentId
         val app = application as DarkPlayerApplication
         serviceScope.launch {
-            val track = app.musicRepository.rawTracks.value.firstOrNull { it.id == currentId }
+            val track = app.musicRepository.getAllRawTracksIncludingDemo().firstOrNull { it.id == currentId }
             if (track != null) app.musicRepository.recordTrackPlayed(track)
         }
     }
@@ -388,7 +506,9 @@ class DarkPlayerMediaService : MediaSessionService() {
             val steps = 24
             val stepDelay = (fadeMs / steps).coerceAtLeast(40L)
             for (i in steps downTo 0) {
-                app.dspAudioProcessor.setFadeGain(i.toFloat() / steps)
+                val lin = i.toFloat() / steps
+                val gain = if (latestPrefs.dsp.logarithmicFadeEnabled) lin * lin else lin
+                app.dspAudioProcessor.setFadeGain(gain)
                 delay(stepDelay)
             }
             player.pause()
@@ -464,11 +584,25 @@ class DarkPlayerMediaService : MediaSessionService() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        (application as? DarkPlayerApplication)?.onTrimMemory(level)
+        (application as? DarkPlayerApplication)?.let { app ->
+            app.playSessionTracker.flushNow(
+                config = latestPrefs.wrapped,
+                hiddenFolders = latestHiddenFolders,
+                shortClipThresholdSec = latestPrefs.shortClipThresholdSeconds,
+                ignoreShortClips = latestPrefs.ignoreShortClipsEnabled
+            )
+            app.onTrimMemory(level)
+        }
     }
 
     override fun onDestroy() {
         cancelSleepTimer()
+        (application as? DarkPlayerApplication)?.playSessionTracker?.flushNow(
+            config = latestPrefs.wrapped,
+            hiddenFolders = latestHiddenFolders,
+            shortClipThresholdSec = latestPrefs.shortClipThresholdSeconds,
+            ignoreShortClips = latestPrefs.ignoreShortClipsEnabled
+        )
         if (headsetReceiverRegistered) {
             runCatching { unregisterReceiver(btReconnectReceiver) }
             headsetReceiverRegistered = false
@@ -478,8 +612,9 @@ class DarkPlayerMediaService : MediaSessionService() {
             screenOnReceiverRegistered = false
         }
         mediaSession?.run {
-            player.removeListener(playerListener)
-            player.release()
+            this@DarkPlayerMediaService.player.removeListener(playerListener)
+            this@DarkPlayerMediaService.player.removeAnalyticsListener(analyticsListener)
+            this@DarkPlayerMediaService.player.release()
             release()
             mediaSession = null
         }
@@ -497,5 +632,6 @@ class DarkPlayerMediaService : MediaSessionService() {
         const val EXTRA_DURATION_MS = "extra_duration_ms"
         const val EXTRA_END_OF_TRACK = "extra_end_of_track"
         const val EXTRA_REPLAY_GAIN_DB = "extra_replay_gain_db"
+        const val EXTRA_REPLAY_GAIN_PEAK = "extra_replay_gain_peak"
     }
 }

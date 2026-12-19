@@ -67,6 +67,7 @@ import com.example.domain.model.NowPlayingActionButton
 import com.example.domain.model.NowPlayingBgStyle
 import com.example.domain.model.SeekbarStyle
 import com.example.domain.model.SkinConfig
+import com.example.domain.model.TextColorMode
 import com.example.domain.model.ThemeModeOption
 import com.example.domain.model.VisualizerMode
 import com.example.domain.model.WidgetLayoutOption
@@ -75,7 +76,10 @@ import com.example.ui.theme.AccentCrimson
 import com.example.ui.theme.AccentElectricPurple
 import com.example.ui.theme.AccentEmerald
 import com.example.ui.theme.AccentVibrantBlue
+import com.example.ui.theme.LocalReadableAccent
 import com.example.ui.theme.LocalSkinConfig
+import com.example.ui.theme.contrastRatio
+import com.example.ui.theme.formatContrastBadge
 import com.example.ui.theme.parseHexColorOrNull
 import kotlin.math.roundToInt
 
@@ -96,9 +100,9 @@ internal fun SettingsGroupCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = LocalReadableAccent.current, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
             }
             content()
         }
@@ -138,8 +142,8 @@ internal fun LabeledSlider(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(valueText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(valueText, style = MaterialTheme.typography.labelLarge, color = LocalReadableAccent.current)
         }
         Slider(value = value, onValueChange = onValueChange, valueRange = range, steps = steps)
     }
@@ -240,6 +244,108 @@ internal fun ThemeAndSkinStudioCard(
             value = skin.fontScale,
             range = 0.85f..1.20f,
             onValueChange = { v -> onUpdateSkin { it.copy(fontScale = v) } }
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(
+            text = "Text & Readability",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = LocalReadableAccent.current
+        )
+        val liveRatio = contrastRatio(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Text Color Mode",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "Contrast ${formatContrastBadge(liveRatio)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TextColorMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = skin.textColorMode == mode,
+                    onClick = { onUpdateSkin { it.copy(textColorMode = mode) } },
+                    label = { Text(mode.label) },
+                    modifier = Modifier.testTag("text_color_mode_${mode.name.lowercase()}")
+                )
+            }
+        }
+
+        if (skin.textColorMode == TextColorMode.CUSTOM_HEX) {
+            var primaryTextHex by remember(skin.customPrimaryTextHex) { mutableStateOf(skin.customPrimaryTextHex) }
+            var secondaryTextHex by remember(skin.customSecondaryTextHex) { mutableStateOf(skin.customSecondaryTextHex) }
+            val parsedPrimary = remember(primaryTextHex) { parseHexColorOrNull(primaryTextHex) }
+            val parsedSecondary = remember(secondaryTextHex) { parseHexColorOrNull(secondaryTextHex) }
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = primaryTextHex,
+                    onValueChange = { raw ->
+                        val trimmed = raw.take(9)
+                        primaryTextHex = trimmed
+                        if (trimmed.isBlank() || parseHexColorOrNull(trimmed) != null) {
+                            onUpdateSkin { it.copy(customPrimaryTextHex = trimmed.trim()) }
+                        }
+                    },
+                    label = { Text("Primary Text HEX (e.g. #FFFFFF)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("custom_primary_text_hex_input")
+                )
+                if (parsedPrimary != null) {
+                    Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(parsedPrimary))
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = secondaryTextHex,
+                    onValueChange = { raw ->
+                        val trimmed = raw.take(9)
+                        secondaryTextHex = trimmed
+                        if (trimmed.isBlank() || parseHexColorOrNull(trimmed) != null) {
+                            onUpdateSkin { it.copy(customSecondaryTextHex = trimmed.trim()) }
+                        }
+                    },
+                    label = { Text("Secondary Text HEX (e.g. #CBD0DC)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("custom_secondary_text_hex_input")
+                )
+                if (parsedSecondary != null) {
+                    Box(modifier = Modifier.size(32.dp).clip(CircleShape).background(parsedSecondary))
+                }
+            }
+        }
+
+        LabeledSlider(
+            label = "Now Playing Scrim / Dimmer",
+            valueText = "${(skin.npScrimOpacity * 100f).roundToInt()}%",
+            value = skin.npScrimOpacity,
+            range = 0f..0.85f,
+            onValueChange = { v -> onUpdateSkin { it.copy(npScrimOpacity = v) } }
+        )
+
+        ToggleRow(
+            title = "High-Contrast Text Boost",
+            subtitle = "Strengthen secondary text contrast and add subtle backdrop pills behind Now Playing metadata for bright sunlight or vivid covers",
+            checked = skin.highContrastTextBoost,
+            onCheckedChange = { enabled -> onUpdateSkin { it.copy(highContrastTextBoost = enabled) } }
         )
     }
 }
@@ -584,7 +690,7 @@ internal fun GestureMapperCard(
     onUpdateGestures: ((GestureMap) -> GestureMap) -> Unit
 ) {
     SettingsGroupCard(title = "Custom Gesture Mapper", icon = Icons.Rounded.TouchApp) {
-        Text("Album Art Gestures", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text("Album Art Gestures", style = MaterialTheme.typography.titleSmall, color = LocalReadableAccent.current)
         GestureSelectorRow("Swipe Left", gestures.artSwipeLeft) { a -> onUpdateGestures { it.copy(artSwipeLeft = a) } }
         GestureSelectorRow("Swipe Right", gestures.artSwipeRight) { a -> onUpdateGestures { it.copy(artSwipeRight = a) } }
         GestureSelectorRow("Swipe Up", gestures.artSwipeUp) { a -> onUpdateGestures { it.copy(artSwipeUp = a) } }
@@ -593,7 +699,7 @@ internal fun GestureMapperCard(
         GestureSelectorRow("Long Press", gestures.artLongPress) { a -> onUpdateGestures { it.copy(artLongPress = a) } }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text("Mini Player Gestures", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text("Mini Player Gestures", style = MaterialTheme.typography.titleSmall, color = LocalReadableAccent.current)
         GestureSelectorRow("Swipe Left", gestures.miniSwipeLeft) { a -> onUpdateGestures { it.copy(miniSwipeLeft = a) } }
         GestureSelectorRow("Swipe Right", gestures.miniSwipeRight) { a -> onUpdateGestures { it.copy(miniSwipeRight = a) } }
         GestureSelectorRow("Swipe Up", gestures.miniSwipeUp) { a -> onUpdateGestures { it.copy(miniSwipeUp = a) } }

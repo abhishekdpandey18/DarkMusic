@@ -35,4 +35,10 @@
     <string name="tab_artists">Artists</string>
     <string name="tab_genres">Genres</string>
     <string name="tab_folders">Folders</string>
+    <string name="shortcut_play_short">Play Music</string>
+    <string name="shortcut_play_long">Resume or play demo tracks</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search tracks and artists</string>
+    <string name="shortcut_wrapped_short">Wrapped</string>
+    <string name="shortcut_wrapped_long">Open Music Wrapped insights</string>
 </resources>

@@ -16,9 +16,15 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import coil.imageLoader
 import com.example.DarkPlayerApplication
+import com.example.audio.MusicAlarmScheduler
 import com.example.audio.OutputRoute
+import com.example.audio.UsbDacStatus
 import com.example.data.local.CueTrackEntity
+import com.example.data.local.FocusSessionEntity
 import com.example.data.local.SafFolderEntity
+import com.example.data.local.TrackBookmarkEntity
+import com.example.data.local.TrackRatingEntity
+import com.example.data.local.TrashBinEntity
 import com.example.data.media.ArtworkDownloader
 import com.example.data.media.CueSheetParser
 import com.example.data.media.PlaylistFileFormat
@@ -35,6 +41,7 @@ import org.json.JSONObject
 import com.example.domain.model.DeviceRamTier
 import com.example.domain.model.DiagnosticsSnapshot
 import com.example.domain.model.DspConfig
+import com.example.domain.model.DspTelemetry
 import com.example.domain.model.EqAutoRule
 import com.example.domain.model.EqAutoRuleType
 import com.example.domain.model.FolderGroup
@@ -49,17 +56,24 @@ import com.example.domain.model.NowPlayingBgStyle
 import com.example.domain.model.OnboardingState
 import com.example.domain.model.RepeatModeOption
 import com.example.domain.model.SavedEqPreset
+import com.example.domain.model.SettingsHistoryEntry
 import com.example.domain.model.SignalPathInfo
 import com.example.domain.model.SkinConfig
+import com.example.domain.model.SmartPlaylistRule
+import com.example.domain.model.StudioConfig
 import com.example.domain.model.ThemeModeOption
 import com.example.domain.model.Track
 import com.example.domain.model.TrackSortOption
 import com.example.domain.model.UserPlaylist
+import com.example.domain.model.WrappedConfig
+import com.example.domain.model.WrappedPeriod
+import com.example.domain.model.WrappedSummary
 import com.example.domain.model.detectHardwareRamInfo
 import com.example.service.DarkPlayerMediaService
 import com.example.ui.util.AlbumPaletteCache
 import com.example.ui.util.AlbumPaletteColors
 import com.example.ui.util.extractAlbumPalette
+import java.util.Calendar
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,6 +88,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -110,6 +125,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as DarkPlayerApplication
     private val repo = app.musicRepository
+    private val wrappedRepo = app.wrappedRepository
     private val prefsRepo = app.preferencesRepository
     private val backupManager = app.backupRestoreManager
 
@@ -123,6 +139,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var waveformJob: Job? = null
     private var dspSaveJob: Job? = null
     private var skinSaveJob: Job? = null
+    private var studioSaveJob: Job? = null
     private var artworkJob: Job? = null
     private var isUiStarted: Boolean = true
 
@@ -136,9 +153,44 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // Optimistic in-memory overlays for zero-latency slider dragging with debounced DataStore flush
     private val _pendingDsp = MutableStateFlow<DspConfig?>(null)
     private val _pendingSkin = MutableStateFlow<SkinConfig?>(null)
+    private val _pendingStudio = MutableStateFlow<StudioConfig?>(null)
 
     val visualizerLevels: StateFlow<FloatArray> = app.dspAudioProcessor.visualizerLevels
+    val beatPulseSeq: StateFlow<Long> = app.dspAudioProcessor.beatPulseSeq
     val currentOutputRoute: StateFlow<OutputRoute> = app.audioRouteMonitor.currentRoute
+    val usbDacStatus: StateFlow<UsbDacStatus> = app.usbDacMonitor.status
+
+    val smartRules: StateFlow<List<SmartPlaylistRule>> = prefsRepo.smartRules.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+    val settingsHistory: StateFlow<List<SettingsHistoryEntry>> = prefsRepo.settingsHistory.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
+    // Batch 3: A-B Loop, Queue Undo, Bookmarks, Ratings, Trash & Pomodoro
+    private val _loopStartMs = MutableStateFlow<Long?>(null)
+    val loopStartMs: StateFlow<Long?> = _loopStartMs.asStateFlow()
+    private val _loopEndMs = MutableStateFlow<Long?>(null)
+    val loopEndMs: StateFlow<Long?> = _loopEndMs.asStateFlow()
+
+    private var queueUndoStack: ArrayDeque<Pair<List<Track>, Int>> = ArrayDeque()
+
+    val allRatings: StateFlow<Map<Long, Int>> = app.database.dao().observeAllRatings()
+        .map { list -> list.associate { it.trackId to it.halfStars } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val trashBin: StateFlow<List<TrashBinEntity>> = app.database.dao().observeTrashBin()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeBookmarks = MutableStateFlow<List<TrackBookmarkEntity>>(emptyList())
+    val activeBookmarks: StateFlow<List<TrackBookmarkEntity>> = _activeBookmarks.asStateFlow()
+    private var bookmarksJob: Job? = null
+
+    private val _pomodoroActive = MutableStateFlow(false)
+    val pomodoroActive: StateFlow<Boolean> = _pomodoroActive.asStateFlow()
+    private val _pomodoroRemainingSec = MutableStateFlow(0)
+    val pomodoroRemainingSec: StateFlow<Int> = _pomodoroRemainingSec.asStateFlow()
+    private var pomodoroJob: Job? = null
 
     private val _toastMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastMessage = _toastMessage.asSharedFlow()
@@ -165,11 +217,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val preferences: StateFlow<AppPreferences> = combine(
         storedPreferences.filterNotNull(),
         _pendingDsp,
-        _pendingSkin
-    ) { stored, pendingDsp, pendingSkin ->
+        _pendingSkin,
+        _pendingStudio
+    ) { stored, pendingDsp, pendingSkin, pendingStudio ->
         stored.copy(
             dsp = pendingDsp ?: stored.dsp,
-            skin = pendingSkin ?: stored.skin
+            skin = pendingSkin ?: stored.skin,
+            studio = pendingStudio ?: stored.studio
         )
     }.stateIn(
         viewModelScope,
@@ -219,7 +273,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
     )
 
-    val monthlyStats: StateFlow<ListeningStats> = repo.monthlyStats.stateIn(
+    private val _wrappedPeriod = MutableStateFlow(WrappedPeriod())
+    val wrappedPeriod: StateFlow<WrappedPeriod> = _wrappedPeriod.asStateFlow()
+
+    private val _wrappedSummary = MutableStateFlow(WrappedSummary())
+    val wrappedSummary: StateFlow<WrappedSummary> = _wrappedSummary.asStateFlow()
+
+    private val _wrappedLoading = MutableStateFlow(false)
+    val wrappedLoading: StateFlow<Boolean> = _wrappedLoading.asStateFlow()
+
+    private val _availableWrappedYears = MutableStateFlow(
+        listOf(Calendar.getInstance().get(Calendar.YEAR))
+    )
+    val availableWrappedYears: StateFlow<List<Int>> = _availableWrappedYears.asStateFlow()
+
+    private val _currentStreakDays = MutableStateFlow(0)
+
+    val hiddenFolderPaths: StateFlow<Set<String>> = repo.hiddenFolders.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet()
+    )
+
+    val monthlyStats: StateFlow<ListeningStats> = combine(
+        repo.monthlyStats,
+        _currentStreakDays
+    ) { stats, streak ->
+        stats.copy(streakDays = streak)
+    }.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), ListeningStats()
     )
 
@@ -318,6 +397,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             repo.refreshFetchedArtworkIndex()
             repo.hydrateFromCacheIfEmpty()
+            refreshWrappedMetadata()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            app.database.dao().observeAllPlaySessions()
+                .map { it.size }
+                .distinctUntilChanged()
+                .collect {
+                    refreshWrappedMetadata()
+                }
         }
         viewModelScope.launch {
             repo.allTracksEnriched.collect { tracks ->
@@ -427,6 +515,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadTrackSideEffects(track: Track) {
+        bookmarksJob?.cancel()
+        bookmarksJob = viewModelScope.launch {
+            app.database.dao().observeBookmarksForTrack(track.id).collect { list ->
+                _activeBookmarks.value = list
+            }
+        }
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch {
             _playbackState.value = _playbackState.value.copy(isLoadingLyrics = true, lyrics = emptyList())
@@ -465,7 +559,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     sourceSampleRateHz = if (enriched.sampleRateHz > 0) enriched.sampleRateHz else 44100,
                     outputSampleRateHz = outSr,
                     outputDeviceName = route.name,
-                    outputDeviceType = route.type
+                    outputDeviceType = route.type,
+                    bitrateKbps = enriched.bitrateKbps
                 )
             )
         }
@@ -478,7 +573,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             while (isUiStarted) {
                 val controller = mediaController
                 if (controller != null && controller.isPlaying) {
-                    _playbackPositionMs.value = controller.currentPosition.coerceAtLeast(0L)
+                    val pos = controller.currentPosition.coerceAtLeast(0L)
+                    _playbackPositionMs.value = pos
+                    val a = _loopStartMs.value
+                    val b = _loopEndMs.value
+                    if (a != null && b != null && b > a + 500L && pos >= b) {
+                        controller.seekTo(a)
+                    }
                     val dur = controller.duration
                     if (dur > 0L && dur != _playbackState.value.durationMs) {
                         _playbackState.value = _playbackState.value.copy(durationMs = dur)
@@ -524,6 +625,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val items = tracks.map { track ->
             val extras = Bundle().apply {
                 putFloat(DarkPlayerMediaService.EXTRA_REPLAY_GAIN_DB, track.replayGainDb)
+                putFloat(DarkPlayerMediaService.EXTRA_REPLAY_GAIN_PEAK, 1.0f)
             }
             val meta = MediaMetadata.Builder()
                 .setTitle(track.title)
@@ -820,6 +922,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun getDspTelemetry(): DspTelemetry = app.dspAudioProcessor.getTelemetry()
+
+    fun resetLimiterOverload() {
+        app.dspAudioProcessor.resetLimiterOverloadCount()
+    }
+
     fun setThemeMode(mode: ThemeModeOption) = viewModelScope.launch { prefsRepo.setThemeMode(mode) }
     fun setAccentOption(accent: AccentOption) = viewModelScope.launch { prefsRepo.setAccentOption(accent) }
     fun setNowPlayingBgStyle(style: NowPlayingBgStyle) = viewModelScope.launch { prefsRepo.setNowPlayingBgStyle(style) }
@@ -848,8 +956,219 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun importBackup(uri: Uri) {
         viewModelScope.launch {
             backupManager.importFromUri(uri)
-                .onSuccess { _toastMessage.tryEmit(it) }
+                .onSuccess {
+                    refreshWrappedMetadata()
+                    refreshWrappedSummary()
+                    _toastMessage.tryEmit(it)
+                }
                 .onFailure { _toastMessage.tryEmit("Restore failed: ${it.message}") }
+        }
+    }
+
+    // Offline Music Wrapped & Listening Insights
+    fun setWrappedPeriod(period: WrappedPeriod) {
+        _wrappedPeriod.value = period
+        refreshWrappedSummary(period)
+    }
+
+    fun updateWrapped(transform: (WrappedConfig) -> WrappedConfig) {
+        viewModelScope.launch {
+            prefsRepo.updateWrapped(transform)
+            refreshWrappedSummary()
+        }
+    }
+
+    fun updateStudio(transform: (StudioConfig) -> StudioConfig) {
+        val next = transform(_pendingStudio.value ?: preferences.value.studio)
+        _pendingStudio.value = next
+        repo.setShowDemoTracks(next.showDemoTracks)
+        studioSaveJob?.cancel()
+        studioSaveJob = viewModelScope.launch {
+            delay(180L)
+            prefsRepo.saveStudio(next)
+            _pendingStudio.value = null
+        }
+    }
+
+    fun pushSettingsSnapshot(summary: String) {
+        viewModelScope.launch {
+            prefsRepo.pushSettingsHistory(summary)
+        }
+    }
+
+    fun undoLastSettingChange() {
+        viewModelScope.launch {
+            val undone = prefsRepo.undoLastSettingChange()
+            if (undone != null) {
+                _pendingDsp.value = null
+                _pendingSkin.value = null
+                _pendingStudio.value = null
+                _toastMessage.tryEmit("Undid: $undone")
+            } else {
+                _toastMessage.tryEmit("No recent changes to undo")
+            }
+        }
+    }
+
+    fun saveSmartRules(rules: List<SmartPlaylistRule>) {
+        viewModelScope.launch {
+            prefsRepo.saveSmartRules(rules)
+        }
+    }
+
+    // Batch 3 Actions
+    fun setLoopA(ms: Long) { _loopStartMs.value = ms.coerceAtLeast(0L); _toastMessage.tryEmit("Loop A set") }
+    fun setLoopB(ms: Long) {
+        val a = _loopStartMs.value ?: 0L
+        if (ms > a + 500L) {
+            _loopEndMs.value = ms
+            _toastMessage.tryEmit("A-B Loop active")
+        } else _toastMessage.tryEmit("Set B after point A")
+    }
+    fun clearLoop() { _loopStartMs.value = null; _loopEndMs.value = null; _toastMessage.tryEmit("A-B Loop cleared") }
+
+    fun addBookmark(positionMs: Long, note: String) {
+        val track = _playbackState.value.currentTrack ?: return
+        viewModelScope.launch {
+            app.database.dao().insertBookmark(TrackBookmarkEntity(trackId = track.id, positionMs = positionMs, note = note.trim()))
+            _toastMessage.tryEmit("Bookmark saved")
+        }
+    }
+
+    fun deleteBookmark(id: Long) {
+        viewModelScope.launch { app.database.dao().deleteBookmark(id) }
+    }
+
+    fun setTrackRating(trackId: Long, halfStars: Int) {
+        viewModelScope.launch {
+            app.database.dao().upsertRating(TrackRatingEntity(trackId = trackId, halfStars = halfStars.coerceIn(0, 10)))
+            _toastMessage.tryEmit(if (halfStars > 0) "Rated ${halfStars / 2.0}★" else "Rating cleared")
+        }
+    }
+
+    fun snapshotQueueForUndo() {
+        val st = _playbackState.value
+        if (st.queue.isNotEmpty()) {
+            if (queueUndoStack.size >= 8) queueUndoStack.removeFirst()
+            queueUndoStack.addLast(st.queue to st.currentIndex.coerceAtLeast(0))
+        }
+    }
+
+    fun undoLastQueueChange() {
+        val prev = queueUndoStack.removeLastOrNull()
+        if (prev != null) {
+            playTracks(prev.first, prev.second, false)
+            _toastMessage.tryEmit("Restored previous queue")
+        } else {
+            _toastMessage.tryEmit("No queue change to undo")
+        }
+    }
+
+    fun startMoodRadio(mood: String) {
+        val all = visibleTracks.value
+        if (all.isEmpty()) return
+        val filtered = when (mood.lowercase()) {
+            "chill" -> all.filter { it.genre.contains("lo-fi", true) || it.genre.contains("ambient", true) || it.bpm in 1..95 }
+            "focus" -> all.filter { it.genre.contains("ambient", true) || it.genre.contains("lo-fi", true) || it.genre.contains("acoustic", true) }
+            "energy" -> all.filter { it.genre.contains("electronic", true) || it.genre.contains("rock", true) || it.bpm >= 115 }
+            "acoustic" -> all.filter { it.genre.contains("acoustic", true) || it.genre.contains("jazz", true) || it.genre.contains("folk", true) }
+            "favorites" -> all.filter { it.isFavorite }
+            else -> all
+        }.ifEmpty { all }
+        snapshotQueueForUndo()
+        playTracks(filtered.shuffled(), 0, false)
+        _toastMessage.tryEmit("Started $mood Radio (${filtered.size} tracks)")
+    }
+
+    fun togglePomodoroTimer(workMin: Int, breakMin: Int) {
+        if (_pomodoroActive.value) {
+            pomodoroJob?.cancel()
+            _pomodoroActive.value = false
+            _pomodoroRemainingSec.value = 0
+            _toastMessage.tryEmit("Focus timer stopped")
+            return
+        }
+        _pomodoroActive.value = true
+        _pomodoroRemainingSec.value = workMin * 60
+        pomodoroJob?.cancel()
+        pomodoroJob = viewModelScope.launch {
+            while (_pomodoroRemainingSec.value > 0 && _pomodoroActive.value) {
+                delay(1000L)
+                _pomodoroRemainingSec.value = (_pomodoroRemainingSec.value - 1).coerceAtLeast(0)
+            }
+            if (_pomodoroActive.value) {
+                _pomodoroActive.value = false
+                app.database.dao().insertFocusSession(FocusSessionEntity(workMin = workMin, breakMin = breakMin))
+                _toastMessage.tryEmit("Focus session complete! Take a $breakMin min break.")
+            }
+        }
+    }
+
+    fun setMusicAlarm(enabled: Boolean, hour: Int, minute: Int) {
+        updateStudio { it.copy(alarmEnabled = enabled, alarmHour = hour, alarmMinute = minute) }
+        if (enabled) {
+            val ok = MusicAlarmScheduler.scheduleDaily(app, hour, minute)
+            _toastMessage.tryEmit(if (ok) "Alarm set for %02d:%02d".format(hour, minute) else "Could not schedule alarm")
+        } else {
+            MusicAlarmScheduler.cancel(app)
+            _toastMessage.tryEmit("Music alarm off")
+        }
+    }
+
+    fun moveTrackToTrash(track: Track) {
+        viewModelScope.launch {
+            app.database.dao().insertTrashEntry(TrashBinEntity(track.id, track.title, track.artist, track.filePath))
+            _toastMessage.tryEmit("Moved \"${track.title}\" to Trash Bin")
+        }
+    }
+
+    fun restoreTrackFromTrash(trackId: Long) {
+        viewModelScope.launch {
+            app.database.dao().restoreFromTrash(trackId)
+            _toastMessage.tryEmit("Restored track from Trash Bin")
+        }
+    }
+
+    fun emptyTrashBin() {
+        viewModelScope.launch {
+            app.database.dao().emptyTrashBin()
+            _toastMessage.tryEmit("Trash Bin emptied")
+        }
+    }
+
+    fun resetWrappedPeriod(period: WrappedPeriod) {
+        viewModelScope.launch {
+            wrappedRepo.clearPeriod(period)
+            refreshWrappedMetadata()
+            refreshWrappedSummary(period)
+            _toastMessage.tryEmit("Cleared Wrapped data for selected period")
+        }
+    }
+
+    fun refreshWrappedSummary(period: WrappedPeriod = _wrappedPeriod.value) {
+        viewModelScope.launch {
+            _wrappedLoading.value = true
+            runCatching {
+                val cfg = preferences.value.wrapped
+                val hidden = repo.hiddenFolders.first()
+                wrappedRepo.loadSummary(period, cfg, hidden)
+            }.onSuccess { summary ->
+                _wrappedSummary.value = summary
+            }
+            _wrappedLoading.value = false
+        }
+    }
+
+    private suspend fun refreshWrappedMetadata() {
+        runCatching {
+            val streak = wrappedRepo.computeCurrentStreakDays()
+            _currentStreakDays.value = streak
+            val earliest = app.database.dao().getEarliestPlaySessionMs()
+            val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+            val startYear = if (earliest != null && earliest > 0L) {
+                Calendar.getInstance().apply { timeInMillis = earliest }.get(Calendar.YEAR)
+            } else currentYear
+            _availableWrappedYears.value = (startYear..currentYear).toList().reversed().ifEmpty { listOf(currentYear) }
         }
     }
 
@@ -1056,6 +1375,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         waveformJob?.cancel()
         dspSaveJob?.cancel()
         skinSaveJob?.cancel()
+        studioSaveJob?.cancel()
+        bookmarksJob?.cancel()
+        pomodoroJob?.cancel()
         artworkJob?.cancel()
         mediaController?.removeListener(controllerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }

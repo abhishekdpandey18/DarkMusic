@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +84,7 @@ import com.example.ui.components.NowPlayingScreen
 import com.example.ui.components.PermissionGateView
 import com.example.ui.components.TrackActionsSheet
 import com.example.ui.components.TrackInfoAndTagDialog
+import com.example.ui.theme.rememberSunsetShiftAlpha
 import com.example.ui.viewmodel.MusicViewModel
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
@@ -100,6 +102,7 @@ private data class CollectionOverlay(
 fun MainPlayerShell(
     viewModel: MusicViewModel,
     hasAudioPermission: Boolean,
+    initialLaunchTarget: String? = null,
     onRequestPermission: () -> Unit,
     onOpenSystemSettings: () -> Unit
 ) {
@@ -123,6 +126,22 @@ fun MainPlayerShell(
     val skinSlots by viewModel.skinSlots.collectAsStateWithLifecycle()
     val cueTracks by viewModel.cueTracks.collectAsStateWithLifecycle()
     val artworkDownloadState by viewModel.artworkDownloadState.collectAsStateWithLifecycle()
+    val wrappedPeriod by viewModel.wrappedPeriod.collectAsStateWithLifecycle()
+    val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
+    val wrappedLoading by viewModel.wrappedLoading.collectAsStateWithLifecycle()
+    val availableWrappedYears by viewModel.availableWrappedYears.collectAsStateWithLifecycle()
+    val hiddenFolderPaths by viewModel.hiddenFolderPaths.collectAsStateWithLifecycle()
+    val usbDacStatus by viewModel.usbDacStatus.collectAsStateWithLifecycle()
+    val loopStartMs by viewModel.loopStartMs.collectAsStateWithLifecycle()
+    val loopEndMs by viewModel.loopEndMs.collectAsStateWithLifecycle()
+    val activeBookmarks by viewModel.activeBookmarks.collectAsStateWithLifecycle()
+    val allRatings by viewModel.allRatings.collectAsStateWithLifecycle()
+    val smartRules by viewModel.smartRules.collectAsStateWithLifecycle()
+    val trashBin by viewModel.trashBin.collectAsStateWithLifecycle()
+    val settingsHistory by viewModel.settingsHistory.collectAsStateWithLifecycle()
+    val pomodoroActive by viewModel.pomodoroActive.collectAsStateWithLifecycle()
+    val pomodoroRemainingSec by viewModel.pomodoroRemainingSec.collectAsStateWithLifecycle()
+    val currentPosLive by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         viewModel.setUiActive(true)
@@ -144,7 +163,12 @@ fun MainPlayerShell(
     var showNowPlaying by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showWrapped by remember { mutableStateOf(false) }
     var showDrivingMode by remember { mutableStateOf(false) }
+    var showStandMode by remember { mutableStateOf(false) }
+    var showRitualsSheet by remember { mutableStateOf(false) }
+    var showLibraryTools by remember { mutableStateOf(false) }
+    var libraryToolsInitialTab by remember { mutableStateOf(0) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<CollectionOverlay?>(null) }
@@ -160,6 +184,16 @@ fun MainPlayerShell(
     LaunchedEffect(Unit) {
         viewModel.toastMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(initialLaunchTarget, visibleTracks.size) {
+        when (initialLaunchTarget) {
+            "search" -> showSearch = true
+            "wrapped" -> showWrapped = true
+            "play" -> if (visibleTracks.isNotEmpty() && !playback.isPlaying) {
+                viewModel.playTracks(visibleTracks, 0, false)
+            }
         }
     }
 
@@ -273,6 +307,10 @@ fun MainPlayerShell(
                                     text = { Text("DSP Equalizer & Sleep Timer") },
                                     onClick = { moreExpanded = false; showEqualizerSheet = true }
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("A-B Loop, Radio & Focus Timer") },
+                                    onClick = { moreExpanded = false; showRitualsSheet = true }
+                                )
                                 if (playback.queue.isNotEmpty()) {
                                     DropdownMenuItem(
                                         text = { Text("Up Next Queue") },
@@ -294,7 +332,7 @@ fun MainPlayerShell(
                 )
             }
         ) { innerPadding ->
-            if (!hasAudioPermission) {
+            if (!hasAudioPermission && visibleTracks.isEmpty()) {
                 PermissionGateView(
                     onRequestPermission = onRequestPermission,
                     onOpenSettings = onOpenSystemSettings,
@@ -306,6 +344,34 @@ fun MainPlayerShell(
                         .fillMaxSize()
                         .padding(top = innerPadding.calculateTopPadding())
                 ) {
+                    if (!hasAudioPermission) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .clickable { onRequestPermission() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Playing built-in demo tracks · Tap to add local music",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "Allow",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                     // Horizontal Scrollable Customizable One UI Tab Strip
                     Row(
                         modifier = Modifier
@@ -436,6 +502,18 @@ fun MainPlayerShell(
                                     },
                                     onToggleHideFolder = { viewModel.toggleFolderHidden(it) }
                                 )
+                                LibraryTab.COMPOSERS -> ArtistsTabContent(
+                                    artists = artists,
+                                    bottomPadding = listBottomPadding,
+                                    onOpenArtist = { artist ->
+                                        activeCollection = CollectionOverlay(
+                                            title = artist.name,
+                                            subtitle = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                                            artworkUri = artist.albumArtUri,
+                                            tracks = artist.tracks
+                                        )
+                                    }
+                                )
                             }
                         }
                     }
@@ -549,13 +627,50 @@ fun MainPlayerShell(
                 onSetShakeToSkip = viewModel::setShakeToSkip,
                 onSetHeadsetActions = viewModel::setHeadsetActions,
                 onSetDrivingMode = viewModel::setDrivingMode,
+                onUpdateDsp = viewModel::updateDsp,
+                onSetSkipSilence = viewModel::setSkipSilence,
+                onSetSmartVolume = viewModel::setSmartVolume,
                 onExportBackup = viewModel::exportBackup,
-                onImportBackup = viewModel::importBackup
+                onImportBackup = viewModel::importBackup,
+                onOpenWrapped = { showWrapped = true },
+                usbDacStatus = usbDacStatus,
+                onUpdateStudio = viewModel::updateStudio,
+                onOpenStandMode = { showStandMode = true },
+                onOpenLibraryTools = { tabIdx ->
+                    libraryToolsInitialTab = tabIdx
+                    showLibraryTools = true
+                },
+                onOpenRituals = { showRitualsSheet = true },
+                settingsHistory = settingsHistory,
+                onUndoLastSettingChange = viewModel::undoLastSettingChange
+            )
+        }
+
+        // Offline Music Wrapped & Listening Insights Overlay (launched from Settings)
+        AnimatedVisibility(
+            visible = showWrapped,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            MusicWrappedScreen(
+                prefs = prefs,
+                period = wrappedPeriod,
+                summary = wrappedSummary,
+                isLoading = wrappedLoading,
+                availableYears = availableWrappedYears,
+                hiddenFolders = hiddenFolderPaths,
+                albumAccent = playback.paletteColors?.vibrant,
+                onBack = { showWrapped = false },
+                onSelectPeriod = viewModel::setWrappedPeriod,
+                onUpdateWrapped = viewModel::updateWrapped,
+                onResetPeriod = viewModel::resetWrappedPeriod,
+                onRefresh = { viewModel.refreshWrappedSummary() },
+                onNotify = viewModel::emitToast
             )
         }
 
         // Persistent Mini Player docked above system navigation bar
-        val miniVisible = playback.currentTrack != null && !showNowPlaying && !showSettings && !showDrivingMode
+        val miniVisible = playback.currentTrack != null && !showNowPlaying && !showSettings && !showWrapped && !showDrivingMode
         AnimatedVisibility(
             visible = miniVisible,
             enter = slideInVertically(spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy)) { it } + fadeIn(),
@@ -574,6 +689,8 @@ fun MainPlayerShell(
                     onTap = { showNowPlaying = true },
                     onPlayPause = { viewModel.togglePlayPause() },
                     onNext = { viewModel.skipNext() },
+                    onPrevious = { viewModel.skipPrevious() },
+                    onToggleFavorite = { viewModel.toggleFavorite(track) },
                     onExecuteGesture = ::executeGestureAction
                 )
             }
@@ -605,7 +722,24 @@ fun MainPlayerShell(
                 onOpenDrivingMode = { showDrivingMode = true },
                 onChangeArtStyle = { style -> viewModel.updateSkin { it.copy(albumArtStyle = style) } },
                 onChangeLyricsOffset = { offset -> viewModel.updateSkin { it.copy(lyricsOffsetMs = offset) } },
-                onExecuteGesture = ::executeGestureAction
+                onExecuteGesture = ::executeGestureAction,
+                beatPulseSeq = viewModel.beatPulseSeq
+            )
+        }
+
+        // Ambient Desk Clock Stand Mode Overlay
+        AnimatedVisibility(
+            visible = showStandMode,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            DeskClockStandScreen(
+                playback = playback,
+                pixelShiftEnabled = prefs.studio.oledPixelShiftGuardEnabled,
+                onPlayPause = viewModel::togglePlayPause,
+                onPrevious = viewModel::skipPrevious,
+                onNext = viewModel::skipNext,
+                onClose = { showStandMode = false }
             )
         }
 
@@ -637,6 +771,52 @@ fun MainPlayerShell(
             )
         }
 
+        if (showRitualsSheet) {
+            val mins = pomodoroRemainingSec / 60
+            val secs = pomodoroRemainingSec % 60
+            RitualsAndLoopSheet(
+                currentTrack = playback.currentTrack,
+                currentPositionMs = currentPosLive,
+                loopStartMs = loopStartMs,
+                loopEndMs = loopEndMs,
+                bookmarks = activeBookmarks,
+                currentHalfStars = playback.currentTrack?.let { allRatings[it.id] } ?: 0,
+                pomodoroActive = pomodoroActive,
+                pomodoroRemainingLabel = String.format("%02d:%02d", mins, secs),
+                alarmEnabled = prefs.studio.alarmEnabled,
+                alarmHour = prefs.studio.alarmHour,
+                alarmMinute = prefs.studio.alarmMinute,
+                onSetLoopA = viewModel::setLoopA,
+                onSetLoopB = viewModel::setLoopB,
+                onClearLoop = viewModel::clearLoop,
+                onAddBookmark = viewModel::addBookmark,
+                onDeleteBookmark = viewModel::deleteBookmark,
+                onSeek = viewModel::seekTo,
+                onSetRating = { stars -> playback.currentTrack?.let { viewModel.setTrackRating(it.id, stars) } },
+                onStartMoodRadio = { mood -> viewModel.startMoodRadio(mood); showRitualsSheet = false },
+                onTogglePomodoro = viewModel::togglePomodoroTimer,
+                onSetAlarm = viewModel::setMusicAlarm,
+                onUndoQueue = viewModel::undoLastQueueChange,
+                onDismiss = { showRitualsSheet = false }
+            )
+        }
+
+        if (showLibraryTools) {
+            LibraryToolsSheet(
+                tracks = visibleTracks,
+                smartRules = smartRules,
+                trashBin = trashBin,
+                initialTab = libraryToolsInitialTab,
+                onSaveSmartRules = viewModel::saveSmartRules,
+                onSaveTrackOverride = viewModel::saveTrackOverride,
+                onMoveToTrash = viewModel::moveTrackToTrash,
+                onRestoreFromTrash = viewModel::restoreTrackFromTrash,
+                onEmptyTrash = viewModel::emptyTrashBin,
+                onNotify = viewModel::emitToast,
+                onDismiss = { showLibraryTools = false }
+            )
+        }
+
         if (showEqualizerSheet) {
             EqualizerAndAudioSheet(
                 dsp = prefs.dsp,
@@ -658,7 +838,8 @@ fun MainPlayerShell(
                 onSetSleepTimer = viewModel::setSleepTimer,
                 onCancelSleepTimer = viewModel::cancelSleepTimer,
                 onImportAutoEq = viewModel::importAutoEqFile,
-                onDismiss = { showEqualizerSheet = false }
+                onDismiss = { showEqualizerSheet = false },
+                loadDspTelemetry = viewModel::getDspTelemetry
             )
         }
 
@@ -693,6 +874,16 @@ fun MainPlayerShell(
                     viewModel.saveTrackOverride(track, title, artist, album, genre)
                 },
                 onDismiss = { trackForDetails = null }
+            )
+        }
+
+        // Subtle warm sunset color-temperature overlay (non-blocking, off by default)
+        val sunsetAlpha = rememberSunsetShiftAlpha(prefs.studio.sunsetColorTempShiftEnabled)
+        if (sunsetAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFFF9800).copy(alpha = sunsetAlpha))
             )
         }
     }

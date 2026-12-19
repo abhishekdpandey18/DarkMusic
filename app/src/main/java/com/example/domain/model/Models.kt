@@ -28,7 +28,10 @@ data class Track(
     val replayGainDb: Float = 0f,
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
-    val lastPlayedAt: Long = 0L
+    val lastPlayedAt: Long = 0L,
+    val bpm: Int = 0,
+    val discNumber: Int = 1,
+    val isDemo: Boolean = false
 ) {
     val formatBadge: String
         get() {
@@ -96,9 +99,19 @@ data class UserPlaylist(
 )
 
 @Immutable
+data class LyricWord(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long
+)
+
+@Immutable
 data class LyricLine(
     val timeMs: Long,
-    val text: String
+    val text: String,
+    val words: List<LyricWord> = emptyList(),
+    val translation: String = "",
+    val energy: Float = 0.5f
 )
 
 enum class LibraryTab(val label: String) {
@@ -108,12 +121,15 @@ enum class LibraryTab(val label: String) {
     ALBUMS("Albums"),
     ARTISTS("Artists"),
     GENRES("Genres"),
-    FOLDERS("Folders");
+    FOLDERS("Folders"),
+    COMPOSERS("Composers");
 
     companion object {
         val DEFAULT_ORDER: List<LibraryTab> = listOf(
-            FAVORITES, PLAYLISTS, TRACKS, ALBUMS, ARTISTS, GENRES, FOLDERS
+            FAVORITES, PLAYLISTS, TRACKS, ALBUMS, ARTISTS, GENRES, FOLDERS, COMPOSERS
         )
+
+        val DEFAULT_HIDDEN: Set<LibraryTab> = setOf(COMPOSERS)
 
         fun fromStorageString(raw: String?): List<LibraryTab> {
             if (raw.isNullOrBlank()) return DEFAULT_ORDER
@@ -173,7 +189,8 @@ data class ListeningStats(
     val totalMinutesThisMonth: Long = 0L,
     val totalTracksPlayedThisMonth: Int = 0,
     val topArtists: List<Pair<String, Int>> = emptyList(),
-    val topTracks: List<Pair<Track, Int>> = emptyList()
+    val topTracks: List<Pair<Track, Int>> = emptyList(),
+    val streakDays: Int = 0
 )
 
 @Immutable
@@ -206,7 +223,9 @@ data class AppPreferences(
     val headsetSingleClick: HeadsetClickAction = HeadsetClickAction.PLAY_PAUSE,
     val headsetDoubleClick: HeadsetClickAction = HeadsetClickAction.NEXT_TRACK,
     val headsetTripleClick: HeadsetClickAction = HeadsetClickAction.PREV_TRACK,
-    val drivingModeEnabled: Boolean = false
+    val drivingModeEnabled: Boolean = false,
+    val wrapped: WrappedConfig = WrappedConfig(),
+    val studio: StudioConfig = StudioConfig()
 ) {
     // Compatibility convenience properties for existing call sites
     val edgeLightingEnabled: Boolean get() = skin.visualizerMode == VisualizerMode.EDGE_GLOW || skin.visualizerMode == VisualizerMode.BOTH

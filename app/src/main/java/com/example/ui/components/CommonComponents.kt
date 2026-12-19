@@ -129,7 +129,7 @@ fun TrackRowItem(
     val skin = com.example.ui.theme.LocalSkinConfig.current
     val vPad = (skin.listDensity.verticalPaddingDp * skin.densityScale).dp
     val artSize = (skin.listDensity.artSizeDp * skin.densityScale).coerceIn(38f, 68f).dp
-    val titleColor = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val titleColor = if (isCurrent) com.example.ui.theme.LocalReadableAccent.current else MaterialTheme.colorScheme.onSurface
     val metaParts = buildList {
         add(track.artist)
         if (skin.showYearInList && track.year > 0) add(track.year.toString())
@@ -201,7 +201,21 @@ fun TrackRowItem(
                         Text(
                             text = track.formatBadge,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (track.isDemo) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "DEMO",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
@@ -435,7 +449,7 @@ fun AddToPlaylistSheet(
                         Icon(
                             Icons.Rounded.Add,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }

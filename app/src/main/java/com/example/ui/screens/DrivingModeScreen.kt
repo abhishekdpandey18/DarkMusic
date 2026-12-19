@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.HeartRed
+import com.example.ui.theme.LocalReadableAccent
 import com.example.ui.viewmodel.PlaybackUiState
 
 @Composable
@@ -54,11 +55,15 @@ fun DrivingModeScreen(
 ) {
     BackHandler { onClose() }
     val track = playback.currentTrack
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val onBgMuted = MaterialTheme.colorScheme.onSurfaceVariant
+    val controlSurface = MaterialTheme.colorScheme.surfaceVariant
+    val onControl = MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(24.dp),
@@ -73,11 +78,11 @@ fun DrivingModeScreen(
             Text(
                 "DRIVING MODE",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalReadableAccent.current,
                 letterSpacing = 2.sp
             )
             IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, contentDescription = "Exit driving mode", tint = Color.White, modifier = Modifier.size(30.dp))
+                Icon(Icons.Rounded.Close, contentDescription = "Exit driving mode", tint = onBg, modifier = Modifier.size(30.dp))
             }
         }
 
@@ -87,7 +92,7 @@ fun DrivingModeScreen(
                 fontSize = 32.sp,
                 lineHeight = 38.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = onBg,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -96,7 +101,7 @@ fun DrivingModeScreen(
             Text(
                 text = track?.artist ?: "DARK-PLAYER",
                 fontSize = 20.sp,
-                color = Color(0xFFB4B9C6),
+                color = onBgMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -109,13 +114,13 @@ fun DrivingModeScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF1E2026),
+                color = controlSurface,
                 modifier = Modifier
                     .size(width = 96.dp, height = 96.dp)
                     .clickable(onClick = onPrevious)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(52.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = onControl, modifier = Modifier.size(52.dp))
                 }
             }
             Surface(
@@ -130,20 +135,20 @@ fun DrivingModeScreen(
                     Icon(
                         if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(64.dp)
                     )
                 }
             }
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF1E2026),
+                color = controlSurface,
                 modifier = Modifier
                     .size(width = 96.dp, height = 96.dp)
                     .clickable(onClick = onNext)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(52.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = onControl, modifier = Modifier.size(52.dp))
                 }
             }
         }
@@ -151,7 +156,7 @@ fun DrivingModeScreen(
         if (track != null) {
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF1E2026),
+                color = controlSurface,
                 modifier = Modifier.clickable(onClick = onToggleFavorite)
             ) {
                 Row(
@@ -162,12 +167,12 @@ fun DrivingModeScreen(
                     Icon(
                         if (track.isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = "Favorite",
-                        tint = if (track.isFavorite) HeartRed else Color.White,
+                        tint = if (track.isFavorite) HeartRed else onControl,
                         modifier = Modifier.size(28.dp)
                     )
                     Text(
                         if (track.isFavorite) "Favorited" else "Favorite",
-                        color = Color.White,
+                        color = onControl,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold
                     )

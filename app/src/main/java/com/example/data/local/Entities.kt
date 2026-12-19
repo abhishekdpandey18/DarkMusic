@@ -151,3 +151,77 @@ data class CueTrackEntity(
     val endMs: Long
 )
 
+@Entity(
+    tableName = "play_sessions",
+    indices = [
+        androidx.room.Index(value = ["startedAtEpochMs"]),
+        androidx.room.Index(value = ["artist"]),
+        androidx.room.Index(value = ["genre"]),
+        androidx.room.Index(value = ["format"]),
+        androidx.room.Index(value = ["outputRoute"])
+    ]
+)
+data class PlaySessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: Long,
+    val trackUri: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val genre: String,
+    val format: String,
+    val bitrateKbps: Int = 0,
+    val folderPath: String = "",
+    val artworkUri: String? = null,
+    val startedAtEpochMs: Long,
+    val listenedMs: Long,
+    val trackDurationMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val completedCount: Int = 0,
+    val seekCount: Int = 0,
+    val skipCount: Int = 0,
+    val outputRoute: String = "Speaker"
+)
+
+@Entity(tableName = "track_bookmarks")
+data class TrackBookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: Long,
+    val positionMs: Long,
+    val note: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "track_ratings")
+data class TrackRatingEntity(
+    @PrimaryKey val trackId: Long,
+    val halfStars: Int, // 1..10 (0.5★..5.0★)
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "trash_bin")
+data class TrashBinEntity(
+    @PrimaryKey val trackId: Long,
+    val title: String,
+    val artist: String,
+    val filePath: String,
+    val deletedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "focus_sessions")
+data class FocusSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val workMin: Int,
+    val breakMin: Int,
+    val completedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "music_alarms")
+data class MusicAlarmEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val hour: Int,
+    val minute: Int,
+    val enabled: Boolean = true,
+    val label: String = "Morning Music",
+    val trackId: Long = 0L
+)

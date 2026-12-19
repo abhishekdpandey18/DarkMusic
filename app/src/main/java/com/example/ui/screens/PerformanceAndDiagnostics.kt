@@ -198,7 +198,7 @@ fun RamProfileOnboardingScreen(
                                             text = tier.label,
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                             color = if (isSelected) {
-                                                MaterialTheme.colorScheme.primary
+                                                MaterialTheme.colorScheme.onPrimaryContainer
                                             } else {
                                                 MaterialTheme.colorScheme.onSurface
                                             }
@@ -379,15 +379,41 @@ internal fun DiagnosticsAndPerformanceCard(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        // Audio & DSP Engine Telemetry
+        // Layer 9: Signal Path & Fidelity Inspector
         val dsp = snapshot.dspTelemetry
+        Text(
+            text = "Signal Path & Fidelity Inspector",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary
+        )
         DiagnosticRow(
-            label = "Active Output",
+            label = "Source & Route",
             value = "${snapshot.currentCodec} · ${snapshot.bitDepth}-bit · ${snapshot.outputDevice}"
         )
         DiagnosticRow(
-            label = "Audio Stream",
-            value = "${if (dsp.sampleRateHz > 0) "${dsp.sampleRateHz / 1000.0} kHz" else "Idle"} · ${dsp.bufferMs}ms buf · ${dsp.activeFilterCount} filters"
+            label = "DSP Precision",
+            value = if (dsp.pureDirectActive) "Pure Direct Bypass" else dsp.internalPrecisionLabel
+        )
+        DiagnosticRow(
+            label = "Active Nodes",
+            value = dsp.activeNodesSummary
+        )
+        DiagnosticRow(
+            label = "Headroom / Limiter",
+            value = String.format(
+                "Auto %.1f dB · GR %.1f dB · Ovl %d",
+                dsp.autoHeadroomDb,
+                dsp.limiterGainReductionDb,
+                dsp.limiterOverloadCount
+            )
+        )
+        DiagnosticRow(
+            label = "Output Sink",
+            value = "${if (dsp.sampleRateHz > 0) "${dsp.sampleRateHz / 1000.0} kHz" else "Idle"} · ${dsp.outputEncodingLabel}"
+        )
+        DiagnosticRow(
+            label = "Audio Integrity",
+            value = "Underruns ${dsp.bufferUnderrunCount} · NaN guards ${dsp.nanGuardCount}"
         )
         DiagnosticRow(
             label = "DSP Buffers",

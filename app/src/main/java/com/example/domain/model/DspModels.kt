@@ -15,6 +15,8 @@ enum class ParametricFilterType(val label: String) {
     PEAKING("Peak"),
     LOW_SHELF("Low Shelf"),
     HIGH_SHELF("High Shelf"),
+    LOW_PASS("Low Pass"),
+    HIGH_PASS("High Pass"),
     BAND_PASS("Band Pass")
 }
 
@@ -94,7 +96,8 @@ data class SignalPathInfo(
     val sourceSampleRateHz: Int = 44100,
     val outputSampleRateHz: Int = 48000,
     val outputDeviceName: String = "Phone Speaker",
-    val outputDeviceType: String = "SPEAKER"
+    val outputDeviceType: String = "SPEAKER",
+    val bitrateKbps: Int = 0
 ) {
     val badgeText: String
         get() {
@@ -136,6 +139,9 @@ data class DspConfig(
     val monoDownmix: Boolean = false,
     val limiterEnabled: Boolean = true,
     val dvcHeadroomEnabled: Boolean = false,
+    // 10-Layer Audiophile Engine controls
+    val pureDirectBypass: Boolean = false,
+    val autoHeadroomEnabled: Boolean = true,
     // Reverb & Room (#28)
     val reverbPreset: ReverbPreset = ReverbPreset.OFF,
     val reverbWet: Float = 0.25f,
@@ -147,17 +153,44 @@ data class DspConfig(
     val pitchSemitones: Float = 0f,
     // Custom Volume Steps (#31), Precision (#32), Resampler & Dither (#33)
     val volumeSteps: Int = 30,
-    val floatPrecisionDsp: Boolean = false,
-    val resamplerQuality: ResamplerQuality = ResamplerQuality.STANDARD,
-    val ditherMode: DitherMode = DitherMode.OFF,
+    val floatPrecisionDsp: Boolean = true,
+    val resamplerQuality: ResamplerQuality = ResamplerQuality.HIGH_PRECISION,
+    val ditherMode: DitherMode = DitherMode.TRIANGULAR,
     // Crossfade & Gapless Smoothing (#35)
     val crossfadeSeconds: Int = 0,
     val gaplessEnabled: Boolean = true,
     val fadeInOutMs: Int = 220,
     val crossfadePauseResumeMs: Int = 220,
     val crossfadeSeekMs: Int = 90,
-    val bufferSizeMs: Int = 500
+    val bufferSizeMs: Int = 500,
+    val playPauseFadeMs: Int = 220,
+    // Batch 1: Analog, Spatial & Psychoacoustic DSP (Features 1, 13–25, 89)
+    val vinylCrackleAmount: Float = 0f,
+    val crossfeedAmount: Float = 0f,
+    val tubeWarmth: Float = 0f,
+    val loudnessContourEnabled: Boolean = false,
+    val ambientMixType: AmbientSoundType = AmbientSoundType.OFF,
+    val ambientMixVolume: Float = 0.25f,
+    val vocalMode: VocalProcessMode = VocalProcessMode.NORMAL,
+    val vocalAmount: Float = 0.75f,
+    val nightCompressorEnabled: Boolean = false,
+    val nightCompressorAmount: Float = 0.55f,
+    val logarithmicFadeEnabled: Boolean = true,
+    val earProtectionEnabled: Boolean = false,
+    val earProtectionLimitMin: Int = 60,
+    val navDuckingPercent: Int = 25,
+    val silenceTrimmerEnabled: Boolean = false,
+    val bpmCrossfadeEnabled: Boolean = false,
+    val perGenreStageEnabled: Boolean = false,
+    val usbDacExclusiveEnabled: Boolean = false,
+    val crossfadeCurve: CrossfadeCurve = CrossfadeCurve.EQUAL_POWER
 )
+
+enum class AudioBufferPreset(val label: String, val bufferMs: Int) {
+    SMALL("Small (Low Latency)", 200),
+    MEDIUM("Medium (Balanced)", 500),
+    LARGE("Large (Anti-Skip)", 1200)
+}
 
 val EQ_FREQS_5: List<Float> = listOf(60f, 230f, 910f, 3600f, 14000f)
 

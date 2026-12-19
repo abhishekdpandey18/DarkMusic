@@ -335,7 +335,7 @@ internal fun AutoArtworkDownloaderCard(
             Text(
                 downloadState.statusMessage,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
+                color = com.example.ui.theme.LocalReadableAccent.current
             )
         }
         Row(

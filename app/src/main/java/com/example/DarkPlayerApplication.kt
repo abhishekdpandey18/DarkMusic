@@ -13,20 +13,29 @@ import coil.imageLoader
 import coil.memory.MemoryCache
 import com.example.audio.AudioRouteMonitor
 import com.example.audio.PowerampDspAudioProcessor
+import com.example.audio.UsbDacMonitor
 import com.example.audio.WaveformDecoder
 import com.example.data.backup.BackupRestoreManager
 import com.example.data.local.DarkPlayerDatabase
 import com.example.data.local.PreferencesRepository
+import com.example.data.media.DemoMusicCatalog
 import com.example.data.media.LyricsParser
 import com.example.data.media.MediaStoreScanner
+import com.example.data.media.PlaySessionTracker
 import com.example.data.media.SafAudioScanner
 import com.example.data.repository.MusicRepository
+import com.example.data.repository.WrappedRepository
 import com.example.domain.model.DeviceRamTier
 import com.example.domain.model.detectHardwareRamInfo
 import com.example.ui.util.AlbumPaletteCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DarkPlayerApplication : Application(), ImageLoaderFactory {
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var database: DarkPlayerDatabase
         private set
@@ -34,11 +43,17 @@ class DarkPlayerApplication : Application(), ImageLoaderFactory {
         private set
     lateinit var musicRepository: MusicRepository
         private set
+    lateinit var wrappedRepository: WrappedRepository
+        private set
+    lateinit var playSessionTracker: PlaySessionTracker
+        private set
     lateinit var backupRestoreManager: BackupRestoreManager
         private set
     lateinit var dspAudioProcessor: PowerampDspAudioProcessor
         private set
     lateinit var audioRouteMonitor: AudioRouteMonitor
+        private set
+    lateinit var usbDacMonitor: UsbDacMonitor
         private set
     lateinit var waveformDecoder: WaveformDecoder
         private set
@@ -58,11 +73,15 @@ class DarkPlayerApplication : Application(), ImageLoaderFactory {
             dao = database.dao(),
             scanner = MediaStoreScanner(this),
             safScanner = SafAudioScanner(this),
-            lyricsParser = LyricsParser(this)
+            lyricsParser = LyricsParser(this),
+            demoTracks = DemoMusicCatalog.buildDemoTracks(this)
         )
+        wrappedRepository = WrappedRepository(database.dao())
+        playSessionTracker = PlaySessionTracker(database.dao(), appScope)
         backupRestoreManager = BackupRestoreManager(this, database.dao(), preferencesRepository)
         dspAudioProcessor = PowerampDspAudioProcessor()
         audioRouteMonitor = AudioRouteMonitor(this).also { it.start() }
+        usbDacMonitor = UsbDacMonitor(this).also { it.start() }
         waveformDecoder = WaveformDecoder(this)
 
         applyRamTierBudgets(hw.recommendedTier)

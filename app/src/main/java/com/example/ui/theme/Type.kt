@@ -28,6 +28,12 @@ val MonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
+val SerifFontFamily = FontFamily(
+    Font(R.font.playfair_display, FontWeight.Normal),
+    Font(R.font.playfair_display, FontWeight.Medium),
+    Font(R.font.playfair_display, FontWeight.Bold)
+)
+
 val DarkPlayerTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = DisplayFontFamily,

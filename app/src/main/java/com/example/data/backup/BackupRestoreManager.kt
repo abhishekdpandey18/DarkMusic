@@ -7,6 +7,7 @@ import com.example.data.local.DarkPlayerDao
 import com.example.data.local.EqAutoRuleEntity
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.HiddenFolderEntity
+import com.example.data.local.PlaySessionEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackEntity
 import com.example.data.local.PreferencesRepository
@@ -27,7 +28,7 @@ class BackupRestoreManager(
     suspend fun exportToUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val root = JSONObject().apply {
-                put("version", 2)
+                put("version", 3)
                 put("exportedAt", System.currentTimeMillis())
 
                 val favArray = JSONArray()
@@ -116,6 +117,32 @@ class BackupRestoreManager(
                 }
                 put("skinSlots", slotsArray)
 
+                val playSessions = dao.getAllPlaySessions()
+                val sessionsArray = JSONArray()
+                playSessions.forEach { ps ->
+                    sessionsArray.put(JSONObject().apply {
+                        put("trackId", ps.trackId)
+                        put("trackUri", ps.trackUri)
+                        put("title", ps.title)
+                        put("artist", ps.artist)
+                        put("album", ps.album)
+                        put("genre", ps.genre)
+                        put("format", ps.format)
+                        put("bitrateKbps", ps.bitrateKbps)
+                        put("folderPath", ps.folderPath)
+                        if (!ps.artworkUri.isNullOrBlank()) put("artworkUri", ps.artworkUri)
+                        put("startedAtEpochMs", ps.startedAtEpochMs)
+                        put("listenedMs", ps.listenedMs)
+                        put("trackDurationMs", ps.trackDurationMs)
+                        put("playbackSpeed", ps.playbackSpeed.toDouble())
+                        put("completedCount", ps.completedCount)
+                        put("seekCount", ps.seekCount)
+                        put("skipCount", ps.skipCount)
+                        put("outputRoute", ps.outputRoute)
+                    })
+                }
+                put("playSessions", sessionsArray)
+
                 put("preferences", preferencesRepository.exportToJson())
             }
 
@@ -123,7 +150,7 @@ class BackupRestoreManager(
                 out.write(root.toString(2).toByteArray(Charsets.UTF_8))
             } ?: error("Unable to open backup destination.")
 
-            "Exported full backup (library, ${dao.getAllCustomEqPresets().size} EQ presets & skin settings)."
+            "Exported full backup (library, ${dao.getAllCustomEqPresets().size} EQ presets, ${dao.getPlaySessionCount()} play sessions & skin settings)."
         }
     }
 
@@ -251,11 +278,49 @@ class BackupRestoreManager(
                 }
             }
 
+            var restoredSessions = 0
+            root.optJSONArray("playSessions")?.let { arr ->
+                val batch = ArrayList<PlaySessionEntity>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val trackUri = o.optString("trackUri")
+                    val listened = o.optLong("listenedMs", 0L)
+                    if (trackUri.isBlank() || listened <= 0L) continue
+                    batch.add(
+                        PlaySessionEntity(
+                            trackId = o.optLong("trackId", 0L),
+                            trackUri = trackUri,
+                            title = o.optString("title", "Unknown"),
+                            artist = o.optString("artist", "Unknown Artist"),
+                            album = o.optString("album", "Unknown Album"),
+                            genre = o.optString("genre", "Unknown"),
+                            format = o.optString("format", "AUDIO"),
+                            bitrateKbps = o.optInt("bitrateKbps", 0),
+                            folderPath = o.optString("folderPath", ""),
+                            artworkUri = o.optString("artworkUri").takeIf { it.isNotBlank() },
+                            startedAtEpochMs = o.optLong("startedAtEpochMs", System.currentTimeMillis()),
+                            listenedMs = listened,
+                            trackDurationMs = o.optLong("trackDurationMs", 0L),
+                            playbackSpeed = o.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.5f, 2.0f),
+                            completedCount = o.optInt("completedCount", 0),
+                            seekCount = o.optInt("seekCount", 0),
+                            skipCount = o.optInt("skipCount", 0),
+                            outputRoute = o.optString("outputRoute", "Speaker")
+                        )
+                    )
+                }
+                if (batch.isNotEmpty()) {
+                    dao.insertPlaySessions(batch)
+                    restoredSessions = batch.size
+                }
+            }
+
             root.optJSONObject("preferences")?.let { prefObj ->
                 preferencesRepository.importFromJson(prefObj)
             }
 
-            "Restored $restoredPlaylists playlists, $restoredFavs favorites, $restoredPresets EQ presets & skin settings."
+            val sessionSuffix = if (restoredSessions > 0) ", $restoredSessions play sessions" else ""
+            "Restored $restoredPlaylists playlists, $restoredFavs favorites, $restoredPresets EQ presets$sessionSuffix & skin settings."
         }
     }
 }

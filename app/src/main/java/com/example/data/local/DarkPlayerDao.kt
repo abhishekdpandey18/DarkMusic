@@ -203,4 +203,75 @@ interface DarkPlayerDao {
 
     @Query("DELETE FROM cue_tracks")
     suspend fun clearCueTracks()
+
+    // Offline Music Wrapped Play Sessions (Room v5)
+    @Query("SELECT * FROM play_sessions WHERE startedAtEpochMs BETWEEN :startMs AND :endMs ORDER BY startedAtEpochMs DESC")
+    suspend fun getPlaySessionsInRange(startMs: Long, endMs: Long): List<PlaySessionEntity>
+
+    @Query("SELECT * FROM play_sessions ORDER BY startedAtEpochMs DESC")
+    suspend fun getAllPlaySessions(): List<PlaySessionEntity>
+
+    @Query("SELECT * FROM play_sessions ORDER BY startedAtEpochMs DESC")
+    fun observeAllPlaySessions(): Flow<List<PlaySessionEntity>>
+
+    @Query("SELECT MIN(startedAtEpochMs) FROM play_sessions")
+    suspend fun getEarliestPlaySessionMs(): Long?
+
+    @Query("SELECT COUNT(*) FROM play_sessions")
+    suspend fun getPlaySessionCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaySession(session: PlaySessionEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaySessions(sessions: List<PlaySessionEntity>)
+
+    @Query("DELETE FROM play_sessions WHERE startedAtEpochMs BETWEEN :startMs AND :endMs")
+    suspend fun deletePlaySessionsInRange(startMs: Long, endMs: Long)
+
+    @Query("DELETE FROM play_sessions")
+    suspend fun clearAllPlaySessions()
+
+    // Batch 3 & 4: Bookmarks, Ratings, Trash Bin, Focus Sessions & Music Alarms (Room v6)
+    @Query("SELECT * FROM track_bookmarks WHERE trackId = :trackId ORDER BY positionMs ASC")
+    fun observeBookmarksForTrack(trackId: Long): Flow<List<TrackBookmarkEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBookmark(entity: TrackBookmarkEntity): Long
+
+    @Query("DELETE FROM track_bookmarks WHERE id = :id")
+    suspend fun deleteBookmark(id: Long)
+
+    @Query("SELECT * FROM track_ratings")
+    fun observeAllRatings(): Flow<List<TrackRatingEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRating(entity: TrackRatingEntity)
+
+    @Query("SELECT * FROM trash_bin ORDER BY deletedAt DESC")
+    fun observeTrashBin(): Flow<List<TrashBinEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTrashEntry(entity: TrashBinEntity)
+
+    @Query("DELETE FROM trash_bin WHERE trackId = :trackId")
+    suspend fun restoreFromTrash(trackId: Long)
+
+    @Query("DELETE FROM trash_bin")
+    suspend fun emptyTrashBin()
+
+    @Query("SELECT * FROM focus_sessions ORDER BY completedAt DESC LIMIT 30")
+    fun observeFocusSessions(): Flow<List<FocusSessionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFocusSession(entity: FocusSessionEntity)
+
+    @Query("SELECT * FROM music_alarms ORDER BY hour ASC, minute ASC")
+    fun observeMusicAlarms(): Flow<List<MusicAlarmEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMusicAlarm(entity: MusicAlarmEntity): Long
+
+    @Query("DELETE FROM music_alarms WHERE id = :id")
+    suspend fun deleteMusicAlarm(id: Long)
 }

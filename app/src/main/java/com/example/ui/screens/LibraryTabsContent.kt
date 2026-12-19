@@ -812,12 +812,12 @@ fun FoldersTabContent(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Parent folder", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Parent folder", tint = com.example.ui.theme.LocalReadableAccent.current)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = "..  (${currentParent})",
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = com.example.ui.theme.LocalReadableAccent.current,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

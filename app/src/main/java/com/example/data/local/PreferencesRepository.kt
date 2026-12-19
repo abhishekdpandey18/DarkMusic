@@ -11,35 +11,64 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.AccentOption
 import com.example.domain.model.AlbumArtStyle
+import com.example.domain.model.AppFontFamily
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.ArtTransitionStyle
+import com.example.domain.model.ArtistPhotoResolution
+import com.example.domain.model.BackBehaviorOption
 import com.example.domain.model.BgCropMode
 import com.example.domain.model.BgImageScope
 import com.example.domain.model.DeviceRamTier
 import com.example.domain.model.DitherMode
 import com.example.domain.model.DspConfig
 import com.example.domain.model.EqMode
+import com.example.domain.model.FastScrollStyle
 import com.example.domain.model.GestureAction
 import com.example.domain.model.GestureMap
+import com.example.domain.model.HeaderCollapseMode
 import com.example.domain.model.HeadsetClickAction
 import com.example.domain.model.IconStyleOption
+import com.example.domain.model.KeepScreenOnMode
 import com.example.domain.model.LibraryTab
 import com.example.domain.model.ListDensityOption
 import com.example.domain.model.LyricsAlignment
 import com.example.domain.model.MaterialYouSource
+import com.example.domain.model.MiniPlayerStyle
+import com.example.domain.model.MiniProgressPosition
+import com.example.domain.model.NavLayoutMode
 import com.example.domain.model.NotificationStyleOption
 import com.example.domain.model.NowPlayingActionButton
 import com.example.domain.model.NowPlayingBgStyle
+import com.example.domain.model.NowPlayingLayoutPreset
+import com.example.domain.model.PlayButtonShape
 import com.example.domain.model.ReplayGainMode
 import com.example.domain.model.ResamplerQuality
 import com.example.domain.model.ReverbPreset
+import com.example.domain.model.SearchBarPlacement
 import com.example.domain.model.SeekbarStyle
+import com.example.domain.model.SeekbarThumbStyle
 import com.example.domain.model.SkinConfig
+import com.example.domain.model.StartupScreenOption
+import com.example.domain.model.SubtitleFormatOption
+import com.example.domain.model.SurfaceElevationStyle
+import com.example.domain.model.SystemBarTintMode
+import com.example.domain.model.TextColorMode
 import com.example.domain.model.ThemeModeOption
+import com.example.domain.model.ThumbnailShape
+import com.example.domain.model.TitleMarqueeMode
 import com.example.domain.model.TrackSortOption
+import com.example.domain.model.TrackTapQueueRule
+import com.example.domain.model.VinylRpm
 import com.example.domain.model.VisualizerMode
 import com.example.domain.model.WidgetLayoutOption
 import com.example.domain.model.WidgetThemeOption
+import com.example.domain.model.AmbientSoundType
+import com.example.domain.model.CrossfadeCurve
+import com.example.domain.model.SettingsHistoryEntry
+import com.example.domain.model.SmartPlaylistRule
+import com.example.domain.model.StudioConfig
+import com.example.domain.model.VocalProcessMode
+import com.example.domain.model.WrappedConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -115,6 +144,11 @@ class PreferencesRepository(private val context: Context) {
         val SKIN_BLENDED_MODE = booleanPreferencesKey("skin_blended_mode")
         val SKIN_MATERIAL_YOU_SRC = stringPreferencesKey("skin_material_you_src")
         val SKIN_ACTIVE_SLOT = intPreferencesKey("skin_active_slot")
+        val SKIN_TEXT_COLOR_MODE = stringPreferencesKey("skin_text_color_mode")
+        val SKIN_TEXT_PRIMARY_HEX = stringPreferencesKey("skin_text_primary_hex")
+        val SKIN_TEXT_SECONDARY_HEX = stringPreferencesKey("skin_text_secondary_hex")
+        val SKIN_NP_SCRIM_OPACITY = floatPreferencesKey("skin_np_scrim_opacity")
+        val SKIN_HIGH_CONTRAST_BOOST = booleanPreferencesKey("skin_high_contrast_boost")
         val SKIN_ART_STYLE = stringPreferencesKey("skin_art_style")
         val SKIN_ART_TRANSITION = stringPreferencesKey("skin_art_transition")
         val SKIN_PRO_BUTTONS = booleanPreferencesKey("skin_pro_buttons")
@@ -152,6 +186,9 @@ class PreferencesRepository(private val context: Context) {
         val WIDGET_ACCENT_HEX = stringPreferencesKey("widget_accent_hex")
         val ART_AUTO_DOWNLOAD = booleanPreferencesKey("art_auto_download")
         val ART_WIFI_ONLY = booleanPreferencesKey("art_wifi_only")
+        val DSP_PLAY_PAUSE_FADE_MS = intPreferencesKey("dsp_play_pause_fade_ms")
+        // Extended 100-feature keys
+        val SKIN_EXT_JSON = stringPreferencesKey("skin_ext_json")
 
         // Gestures & Automation
         val G_ART_LEFT = stringPreferencesKey("g_art_left")
@@ -180,6 +217,11 @@ class PreferencesRepository(private val context: Context) {
         val RAM_TIER = stringPreferencesKey("ram_tier")
         val RAM_SETUP_DONE = booleanPreferencesKey("ram_setup_done")
         val LIGHTWEIGHT_MODE = booleanPreferencesKey("lightweight_mode")
+        val WRAPPED_CONFIG_JSON = stringPreferencesKey("wrapped_config_json")
+        val DSP_EXT_JSON = stringPreferencesKey("dsp_ext_json")
+        val STUDIO_EXT_JSON = stringPreferencesKey("studio_ext_json")
+        val SMART_RULES_JSON = stringPreferencesKey("smart_rules_json")
+        val SETTINGS_HISTORY_JSON = stringPreferencesKey("settings_history_json")
     }
 
     val preferences: Flow<AppPreferences> = context.darkPlayerDataStore.data.map { p ->
@@ -213,21 +255,26 @@ class PreferencesRepository(private val context: Context) {
             playbackSpeed = p[Keys.DSP_SPEED] ?: 1.0f,
             pitchSemitones = p[Keys.DSP_PITCH] ?: 0f,
             volumeSteps = (p[Keys.DSP_VOL_STEPS] ?: 30).let { if (it in listOf(30, 50, 100)) it else 30 },
-            floatPrecisionDsp = p[Keys.DSP_FLOAT_PRECISION] ?: false,
-            resamplerQuality = p[Keys.DSP_RESAMPLER]?.enumOrNull<ResamplerQuality>() ?: ResamplerQuality.STANDARD,
-            ditherMode = p[Keys.DSP_DITHER]?.enumOrNull<DitherMode>() ?: DitherMode.OFF,
+            floatPrecisionDsp = p[Keys.DSP_FLOAT_PRECISION] ?: true,
+            resamplerQuality = p[Keys.DSP_RESAMPLER]?.enumOrNull<ResamplerQuality>() ?: ResamplerQuality.HIGH_PRECISION,
+            ditherMode = p[Keys.DSP_DITHER]?.enumOrNull<DitherMode>() ?: DitherMode.TRIANGULAR,
             crossfadeSeconds = p[Keys.DSP_CROSSFADE] ?: 0,
             gaplessEnabled = p[Keys.DSP_GAPLESS] ?: true,
             fadeInOutMs = p[Keys.DSP_FADE_MS] ?: 220,
             crossfadePauseResumeMs = p[Keys.DSP_XFADE_PAUSE_MS] ?: 220,
             crossfadeSeekMs = p[Keys.DSP_XFADE_SEEK_MS] ?: 90,
-            bufferSizeMs = p[Keys.DSP_BUFFER_MS] ?: 500
-        )
+            bufferSizeMs = p[Keys.DSP_BUFFER_MS] ?: 500,
+            playPauseFadeMs = p[Keys.DSP_PLAY_PAUSE_FADE_MS] ?: 220
+        ).let { base ->
+            val ext = p[Keys.DSP_EXT_JSON]?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+            if (ext != null) applyExtendedDspJson(base, ext) else base
+        }
 
         val hiddenTabs = p[Keys.HIDDEN_TABS]
-            ?.split(",")
-            ?.mapNotNull { t -> LibraryTab.entries.firstOrNull { it.name == t.trim() } }
-            ?.toSet() ?: emptySet()
+            ?.let { raw ->
+                if (raw.isBlank()) emptySet()
+                else raw.split(",").mapNotNull { t -> LibraryTab.entries.firstOrNull { it.name == t.trim() } }.toSet()
+            } ?: LibraryTab.DEFAULT_HIDDEN
 
         val skin = SkinConfig(
             cornerRadiusDp = p[Keys.SKIN_CORNER_RADIUS] ?: 24f,
@@ -244,6 +291,11 @@ class PreferencesRepository(private val context: Context) {
             blendedSkinMode = p[Keys.SKIN_BLENDED_MODE] ?: false,
             materialYouSource = p[Keys.SKIN_MATERIAL_YOU_SRC]?.enumOrNull<MaterialYouSource>() ?: MaterialYouSource.ALBUM_ART,
             activeSkinSlot = p[Keys.SKIN_ACTIVE_SLOT] ?: 0,
+            textColorMode = p[Keys.SKIN_TEXT_COLOR_MODE]?.enumOrNull<TextColorMode>() ?: TextColorMode.AUTO,
+            customPrimaryTextHex = p[Keys.SKIN_TEXT_PRIMARY_HEX] ?: "",
+            customSecondaryTextHex = p[Keys.SKIN_TEXT_SECONDARY_HEX] ?: "",
+            npScrimOpacity = p[Keys.SKIN_NP_SCRIM_OPACITY] ?: 0.48f,
+            highContrastTextBoost = p[Keys.SKIN_HIGH_CONTRAST_BOOST] ?: false,
             albumArtStyle = p[Keys.SKIN_ART_STYLE]?.enumOrNull<AlbumArtStyle>() ?: AlbumArtStyle.ROUNDED_SQUARE,
             artTransitionStyle = p[Keys.SKIN_ART_TRANSITION]?.enumOrNull<ArtTransitionStyle>() ?: ArtTransitionStyle.CROSSFADE,
             proButtonsLayout = p[Keys.SKIN_PRO_BUTTONS] ?: false,
@@ -282,7 +334,10 @@ class PreferencesRepository(private val context: Context) {
             widgetAccentHex = p[Keys.WIDGET_ACCENT_HEX] ?: "",
             autoDownloadArtwork = p[Keys.ART_AUTO_DOWNLOAD] ?: false,
             artworkWifiOnly = p[Keys.ART_WIFI_ONLY] ?: true
-        )
+        ).let { base ->
+            val ext = p[Keys.SKIN_EXT_JSON]?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+            if (ext != null) applyExtendedSkinJson(base, ext) else base
+        }
 
         val gestures = GestureMap(
             artSwipeLeft = p[Keys.G_ART_LEFT]?.enumOrNull<GestureAction>() ?: GestureAction.NEXT_TRACK,
@@ -323,8 +378,18 @@ class PreferencesRepository(private val context: Context) {
             drivingModeEnabled = p[Keys.DRIVING_MODE] ?: false,
             ramTier = p[Keys.RAM_TIER]?.enumOrNull<DeviceRamTier>() ?: DeviceRamTier.MID_4_6_GB,
             hasCompletedRamSetup = p[Keys.RAM_SETUP_DONE] ?: false,
-            lightweightMode = p[Keys.LIGHTWEIGHT_MODE] ?: false
+            lightweightMode = p[Keys.LIGHTWEIGHT_MODE] ?: false,
+            wrapped = WrappedConfigJsonCodec.decode(p[Keys.WRAPPED_CONFIG_JSON]),
+            studio = StudioConfigJsonCodec.decode(p[Keys.STUDIO_EXT_JSON])
         )
+    }
+
+    val smartRules: Flow<List<SmartPlaylistRule>> = context.darkPlayerDataStore.data.map { p ->
+        StudioConfigJsonCodec.decodeRules(p[Keys.SMART_RULES_JSON])
+    }
+
+    val settingsHistory: Flow<List<SettingsHistoryEntry>> = context.darkPlayerDataStore.data.map { p ->
+        StudioConfigJsonCodec.decodeHistory(p[Keys.SETTINGS_HISTORY_JSON])
     }
 
     suspend fun updateDsp(transform: (DspConfig) -> DspConfig) {
@@ -373,6 +438,8 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.DSP_DITHER] = d.ditherMode.name
             it[Keys.DSP_XFADE_PAUSE_MS] = d.crossfadePauseResumeMs.coerceIn(0, 1500)
             it[Keys.DSP_XFADE_SEEK_MS] = d.crossfadeSeekMs.coerceIn(0, 500)
+            it[Keys.DSP_PLAY_PAUSE_FADE_MS] = d.playPauseFadeMs.coerceIn(0, 1500)
+            it[Keys.DSP_EXT_JSON] = encodeExtendedDspJson(d).toString()
         }
     }
 
@@ -398,6 +465,11 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.SKIN_BLENDED_MODE] = s.blendedSkinMode
             it[Keys.SKIN_MATERIAL_YOU_SRC] = s.materialYouSource.name
             it[Keys.SKIN_ACTIVE_SLOT] = s.activeSkinSlot
+            it[Keys.SKIN_TEXT_COLOR_MODE] = s.textColorMode.name
+            it[Keys.SKIN_TEXT_PRIMARY_HEX] = s.customPrimaryTextHex
+            it[Keys.SKIN_TEXT_SECONDARY_HEX] = s.customSecondaryTextHex
+            it[Keys.SKIN_NP_SCRIM_OPACITY] = s.npScrimOpacity.coerceIn(0f, 0.85f)
+            it[Keys.SKIN_HIGH_CONTRAST_BOOST] = s.highContrastTextBoost
             it[Keys.SKIN_ART_STYLE] = s.albumArtStyle.name
             it[Keys.SKIN_ART_TRANSITION] = s.artTransitionStyle.name
             it[Keys.SKIN_PRO_BUTTONS] = s.proButtonsLayout
@@ -436,6 +508,7 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.WIDGET_ACCENT_HEX] = s.widgetAccentHex
             it[Keys.ART_AUTO_DOWNLOAD] = s.autoDownloadArtwork
             it[Keys.ART_WIFI_ONLY] = s.artworkWifiOnly
+            it[Keys.SKIN_EXT_JSON] = encodeExtendedSkinJson(s).toString()
         }
     }
 
@@ -542,6 +615,53 @@ class PreferencesRepository(private val context: Context) {
         context.darkPlayerDataStore.edit { it[Keys.LIGHTWEIGHT_MODE] = enabled }
     }
 
+    suspend fun updateWrapped(transform: (WrappedConfig) -> WrappedConfig) {
+        val current = preferences.first().wrapped
+        saveWrapped(transform(current))
+    }
+
+    suspend fun saveWrapped(config: WrappedConfig) {
+        context.darkPlayerDataStore.edit {
+            it[Keys.WRAPPED_CONFIG_JSON] = WrappedConfigJsonCodec.encode(config).toString()
+        }
+    }
+
+    suspend fun updateStudio(transform: (StudioConfig) -> StudioConfig) {
+        val current = preferences.first().studio
+        saveStudio(transform(current))
+    }
+
+    suspend fun saveStudio(config: StudioConfig) {
+        context.darkPlayerDataStore.edit {
+            it[Keys.STUDIO_EXT_JSON] = StudioConfigJsonCodec.encode(config).toString()
+        }
+    }
+
+    suspend fun saveSmartRules(rules: List<SmartPlaylistRule>) {
+        context.darkPlayerDataStore.edit {
+            it[Keys.SMART_RULES_JSON] = StudioConfigJsonCodec.encodeRules(rules)
+        }
+    }
+
+    suspend fun pushSettingsHistory(summary: String) {
+        val snapshot = exportToJson().toString()
+        val existing = settingsHistory.first()
+        val next = (existing + SettingsHistoryEntry(System.currentTimeMillis(), summary, snapshot)).takeLast(12)
+        context.darkPlayerDataStore.edit {
+            it[Keys.SETTINGS_HISTORY_JSON] = StudioConfigJsonCodec.encodeHistory(next)
+        }
+    }
+
+    suspend fun undoLastSettingChange(): String? {
+        val existing = settingsHistory.first()
+        val last = existing.lastOrNull() ?: return null
+        runCatching { importFromJson(JSONObject(last.previousJson)) }
+        context.darkPlayerDataStore.edit {
+            it[Keys.SETTINGS_HISTORY_JSON] = StudioConfigJsonCodec.encodeHistory(existing.dropLast(1))
+        }
+        return last.summary
+    }
+
     /** Serializes all preferences into JSON for full portable backup. */
     suspend fun exportToJson(): JSONObject {
         val prefs = preferences.first()
@@ -603,9 +723,13 @@ class PreferencesRepository(private val context: Context) {
                 put("dither", d.ditherMode.name)
                 put("xfadePauseMs", d.crossfadePauseResumeMs)
                 put("xfadeSeekMs", d.crossfadeSeekMs)
+                put("playPauseFadeMs", d.playPauseFadeMs)
+                put("ext", encodeExtendedDspJson(d))
             })
 
             put("skin", skinToJson(prefs.skin))
+            put("wrapped", WrappedConfigJsonCodec.encode(prefs.wrapped))
+            put("studio", StudioConfigJsonCodec.encode(prefs.studio))
         }
     }
 
@@ -623,6 +747,11 @@ class PreferencesRepository(private val context: Context) {
         put("bgCrop", s.bgCropMode.name)
         put("blendedMode", s.blendedSkinMode)
         put("materialYouSrc", s.materialYouSource.name)
+        put("textColorMode", s.textColorMode.name)
+        put("textPrimaryHex", s.customPrimaryTextHex)
+        put("textSecondaryHex", s.customSecondaryTextHex)
+        put("npScrimOpacity", s.npScrimOpacity.toDouble())
+        put("highContrastBoost", s.highContrastTextBoost)
         put("artStyle", s.albumArtStyle.name)
         put("artTransition", s.artTransitionStyle.name)
         put("proButtons", s.proButtonsLayout)
@@ -661,6 +790,7 @@ class PreferencesRepository(private val context: Context) {
         put("widgetAccentHex", s.widgetAccentHex)
         put("autoArt", s.autoDownloadArtwork)
         put("artWifiOnly", s.artworkWifiOnly)
+        put("ext", encodeExtendedSkinJson(s))
     }
 
     fun skinFromJson(s: JSONObject): SkinConfig {
@@ -680,6 +810,11 @@ class PreferencesRepository(private val context: Context) {
             bgCropMode = s.optString("bgCrop").enumOrNull<BgCropMode>() ?: BgCropMode.FILL,
             blendedSkinMode = s.optBoolean("blendedMode", false),
             materialYouSource = s.optString("materialYouSrc").enumOrNull<MaterialYouSource>() ?: MaterialYouSource.ALBUM_ART,
+            textColorMode = s.optString("textColorMode").enumOrNull<TextColorMode>() ?: TextColorMode.AUTO,
+            customPrimaryTextHex = s.optString("textPrimaryHex", ""),
+            customSecondaryTextHex = s.optString("textSecondaryHex", ""),
+            npScrimOpacity = s.optDouble("npScrimOpacity", 0.48).toFloat(),
+            highContrastTextBoost = s.optBoolean("highContrastBoost", false),
             albumArtStyle = s.optString("artStyle").enumOrNull<AlbumArtStyle>() ?: AlbumArtStyle.ROUNDED_SQUARE,
             artTransitionStyle = s.optString("artTransition").enumOrNull<ArtTransitionStyle>() ?: ArtTransitionStyle.CROSSFADE,
             proButtonsLayout = s.optBoolean("proButtons", false),
@@ -718,7 +853,9 @@ class PreferencesRepository(private val context: Context) {
             widgetAccentHex = s.optString("widgetAccentHex", ""),
             autoDownloadArtwork = s.optBoolean("autoArt", false),
             artworkWifiOnly = s.optBoolean("artWifiOnly", true)
-        )
+        ).let { base ->
+            s.optJSONObject("ext")?.let { applyExtendedSkinJson(base, it) } ?: base
+        }
     }
 
     suspend fun importFromJson(obj: JSONObject) {
@@ -777,19 +914,198 @@ class PreferencesRepository(private val context: Context) {
                     reverbWet = d.optDouble("reverbWet", 0.25).toFloat(),
                     pitchSemitones = d.optDouble("pitch", 0.0).toFloat(),
                     volumeSteps = d.optInt("volSteps", 30),
-                    floatPrecisionDsp = d.optBoolean("floatPrecision", false),
-                    resamplerQuality = d.optString("resampler").enumOrNull<ResamplerQuality>() ?: ResamplerQuality.STANDARD,
-                    ditherMode = d.optString("dither").enumOrNull<DitherMode>() ?: DitherMode.OFF,
+                    floatPrecisionDsp = d.optBoolean("floatPrecision", true),
+                    resamplerQuality = d.optString("resampler").enumOrNull<ResamplerQuality>() ?: ResamplerQuality.HIGH_PRECISION,
+                    ditherMode = d.optString("dither").enumOrNull<DitherMode>() ?: DitherMode.TRIANGULAR,
                     crossfadePauseResumeMs = d.optInt("xfadePauseMs", 220),
-                    crossfadeSeekMs = d.optInt("xfadeSeekMs", 90)
-                )
+                    crossfadeSeekMs = d.optInt("xfadeSeekMs", 90),
+                    playPauseFadeMs = d.optInt("playPauseFadeMs", 220)
+                ).let { base ->
+                    d.optJSONObject("ext")?.let { applyExtendedDspJson(base, it) } ?: base
+                }
             )
         }
 
         obj.optJSONObject("skin")?.let { s ->
             saveSkin(skinFromJson(s))
         }
+
+        obj.optJSONObject("wrapped")?.let { w ->
+            saveWrapped(WrappedConfigJsonCodec.decode(w))
+        }
+
+        obj.optJSONObject("studio")?.let { st ->
+            saveStudio(StudioConfigJsonCodec.decode(st))
+        }
     }
+
+    private fun encodeExtendedDspJson(d: DspConfig): JSONObject = JSONObject().apply {
+        put("vinylCrackle", d.vinylCrackleAmount.toDouble())
+        put("crossfeed", d.crossfeedAmount.toDouble())
+        put("tubeWarmth", d.tubeWarmth.toDouble())
+        put("loudnessContour", d.loudnessContourEnabled)
+        put("ambientType", d.ambientMixType.name)
+        put("ambientVol", d.ambientMixVolume.toDouble())
+        put("vocalMode", d.vocalMode.name)
+        put("vocalAmt", d.vocalAmount.toDouble())
+        put("nightComp", d.nightCompressorEnabled)
+        put("nightCompAmt", d.nightCompressorAmount.toDouble())
+        put("logFade", d.logarithmicFadeEnabled)
+        put("earProt", d.earProtectionEnabled)
+        put("earProtMin", d.earProtectionLimitMin)
+        put("navDuck", d.navDuckingPercent)
+        put("silTrim", d.silenceTrimmerEnabled)
+        put("bpmXfade", d.bpmCrossfadeEnabled)
+        put("genreStage", d.perGenreStageEnabled)
+        put("usbDacExcl", d.usbDacExclusiveEnabled)
+        put("xfadeCurve", d.crossfadeCurve.name)
+        put("pureDirect", d.pureDirectBypass)
+        put("autoHeadroom", d.autoHeadroomEnabled)
+    }
+
+    private fun applyExtendedDspJson(base: DspConfig, e: JSONObject): DspConfig = base.copy(
+        vinylCrackleAmount = e.optDouble("vinylCrackle", base.vinylCrackleAmount.toDouble()).toFloat().coerceIn(0f, 1f),
+        crossfeedAmount = e.optDouble("crossfeed", base.crossfeedAmount.toDouble()).toFloat().coerceIn(0f, 1f),
+        tubeWarmth = e.optDouble("tubeWarmth", base.tubeWarmth.toDouble()).toFloat().coerceIn(0f, 1f),
+        loudnessContourEnabled = e.optBoolean("loudnessContour", base.loudnessContourEnabled),
+        ambientMixType = e.optString("ambientType").enumOrNull<AmbientSoundType>() ?: base.ambientMixType,
+        ambientMixVolume = e.optDouble("ambientVol", base.ambientMixVolume.toDouble()).toFloat().coerceIn(0f, 1f),
+        vocalMode = e.optString("vocalMode").enumOrNull<VocalProcessMode>() ?: base.vocalMode,
+        vocalAmount = e.optDouble("vocalAmt", base.vocalAmount.toDouble()).toFloat().coerceIn(0f, 1f),
+        nightCompressorEnabled = e.optBoolean("nightComp", base.nightCompressorEnabled),
+        nightCompressorAmount = e.optDouble("nightCompAmt", base.nightCompressorAmount.toDouble()).toFloat().coerceIn(0f, 1f),
+        logarithmicFadeEnabled = e.optBoolean("logFade", base.logarithmicFadeEnabled),
+        earProtectionEnabled = e.optBoolean("earProt", base.earProtectionEnabled),
+        earProtectionLimitMin = e.optInt("earProtMin", base.earProtectionLimitMin).coerceIn(15, 240),
+        navDuckingPercent = e.optInt("navDuck", base.navDuckingPercent).coerceIn(0, 100),
+        silenceTrimmerEnabled = e.optBoolean("silTrim", base.silenceTrimmerEnabled),
+        bpmCrossfadeEnabled = e.optBoolean("bpmXfade", base.bpmCrossfadeEnabled),
+        perGenreStageEnabled = e.optBoolean("genreStage", base.perGenreStageEnabled),
+        usbDacExclusiveEnabled = e.optBoolean("usbDacExcl", base.usbDacExclusiveEnabled),
+        crossfadeCurve = e.optString("xfadeCurve").enumOrNull<CrossfadeCurve>() ?: base.crossfadeCurve,
+        pureDirectBypass = e.optBoolean("pureDirect", base.pureDirectBypass),
+        autoHeadroomEnabled = e.optBoolean("autoHeadroom", base.autoHeadroomEnabled)
+    )
+
+    private fun encodeExtendedSkinJson(s: SkinConfig): JSONObject = JSONObject().apply {
+        put("bgContrast", s.bgContrast.toDouble())
+        put("surfaceStyle", s.surfaceElevationStyle.name)
+        put("fontFamily", s.appFontFamily.name)
+        put("sysBarTint", s.systemBarTintMode.name)
+        put("npLayout", s.npLayoutPreset.name)
+        put("vinylRpm", s.vinylRpm.name)
+        put("vinylDecel", s.vinylPauseDeceleration)
+        put("artGlow", s.artShadowGlow.toDouble())
+        put("waveSmooth", s.waveformSmoothing.toDouble())
+        put("waveDetail", s.waveformDetail)
+        put("waveAccent", s.waveformPlayedAccent)
+        put("thumbStyle", s.seekbarThumbStyle.name)
+        put("playShape", s.playButtonShape.name)
+        put("playScale", s.playButtonScale.toDouble())
+        put("badgeSr", s.showSampleRateBadge)
+        put("badgeBd", s.showBitDepthBadge)
+        put("badgeTrk", s.showTrackNumberBadge)
+        put("marquee", s.titleMarqueeMode.name)
+        put("keepOn", s.keepScreenOnMode.name)
+        put("miniStyle", s.miniPlayerStyle.name)
+        put("miniMargin", s.miniPlayerBottomMarginDp.toDouble())
+        put("miniProg", s.miniProgressPosition.name)
+        put("miniFav", s.miniShowFavorite)
+        put("miniPrev", s.miniShowPrev)
+        put("miniNext", s.miniShowNext)
+        put("navMode", s.navLayoutMode.name)
+        put("hdrMode", s.headerCollapseMode.name)
+        put("startScr", s.startupScreen.name)
+        put("lastTab", s.lastActiveTab.name)
+        put("fastScr", s.fastScrollStyle.name)
+        put("searchPos", s.searchBarPlacement.name)
+        put("backBeh", s.backBehavior.name)
+        put("colsAlb", s.albumGridColumns)
+        put("colsArt", s.artistGridColumns)
+        put("colsGen", s.genreGridColumns)
+        put("colsFol", s.folderGridColumns)
+        put("thumbShape", s.thumbnailShape.name)
+        put("subFmt", s.subtitleFormat.name)
+        put("minSizeKb", s.minFileSizeKb)
+        put("ignArt", s.ignoreArticlePrefixes)
+        put("multiArt", s.multiArtistDelimiters)
+        put("smartLim", s.smartPlaylistLimit)
+        put("smartNever", s.smartIncludeNeverPlayed)
+        put("tapQueue", s.trackTapQueueRule.name)
+        put("swipeDp", s.swipeThresholdDp.toDouble())
+        put("pocketGuard", s.shakePocketGuard)
+        put("btDelay", s.btReconnectDelaySec)
+        put("notifWavy", s.notifWavySeekbar)
+        put("notifPrevNext", s.notifShowPrevNext)
+        put("autoDrive", s.autoLaunchDrivingOnCarBt)
+        put("sleepFade", s.sleepFadeOutSec)
+        put("sleepShake", s.sleepShakeToExtend)
+        put("lyrSpace", s.lyricsLineSpacing.toDouble())
+        put("lyrDim", s.lyricsInactiveDimness.toDouble())
+        put("artPhoto", s.artistPhotoFetchEnabled)
+        put("artPhotoRes", s.artistPhotoResolution.name)
+        put("watchdog", s.folderWatchdogEnabled)
+    }
+
+    private fun applyExtendedSkinJson(base: SkinConfig, e: JSONObject): SkinConfig = base.copy(
+        bgContrast = e.optDouble("bgContrast", 1.0).toFloat().coerceIn(0.6f, 1.8f),
+        surfaceElevationStyle = e.optString("surfaceStyle").enumOrNull<SurfaceElevationStyle>() ?: base.surfaceElevationStyle,
+        appFontFamily = e.optString("fontFamily").enumOrNull<AppFontFamily>() ?: base.appFontFamily,
+        systemBarTintMode = e.optString("sysBarTint").enumOrNull<SystemBarTintMode>() ?: base.systemBarTintMode,
+        npLayoutPreset = e.optString("npLayout").enumOrNull<NowPlayingLayoutPreset>() ?: base.npLayoutPreset,
+        vinylRpm = e.optString("vinylRpm").enumOrNull<VinylRpm>() ?: base.vinylRpm,
+        vinylPauseDeceleration = e.optBoolean("vinylDecel", base.vinylPauseDeceleration),
+        artShadowGlow = e.optDouble("artGlow", 0.45).toFloat().coerceIn(0f, 1f),
+        waveformSmoothing = e.optDouble("waveSmooth", 0.6).toFloat().coerceIn(0f, 1f),
+        waveformDetail = e.optInt("waveDetail", base.waveformDetail).coerceIn(24, 96),
+        waveformPlayedAccent = e.optBoolean("waveAccent", base.waveformPlayedAccent),
+        seekbarThumbStyle = e.optString("thumbStyle").enumOrNull<SeekbarThumbStyle>() ?: base.seekbarThumbStyle,
+        playButtonShape = e.optString("playShape").enumOrNull<PlayButtonShape>() ?: base.playButtonShape,
+        playButtonScale = e.optDouble("playScale", 1.0).toFloat().coerceIn(0.8f, 1.3f),
+        showSampleRateBadge = e.optBoolean("badgeSr", base.showSampleRateBadge),
+        showBitDepthBadge = e.optBoolean("badgeBd", base.showBitDepthBadge),
+        showTrackNumberBadge = e.optBoolean("badgeTrk", base.showTrackNumberBadge),
+        titleMarqueeMode = e.optString("marquee").enumOrNull<TitleMarqueeMode>() ?: base.titleMarqueeMode,
+        keepScreenOnMode = e.optString("keepOn").enumOrNull<KeepScreenOnMode>() ?: base.keepScreenOnMode,
+        miniPlayerStyle = e.optString("miniStyle").enumOrNull<MiniPlayerStyle>() ?: base.miniPlayerStyle,
+        miniPlayerBottomMarginDp = e.optDouble("miniMargin", 8.0).toFloat().coerceIn(0f, 32f),
+        miniProgressPosition = e.optString("miniProg").enumOrNull<MiniProgressPosition>() ?: base.miniProgressPosition,
+        miniShowFavorite = e.optBoolean("miniFav", base.miniShowFavorite),
+        miniShowPrev = e.optBoolean("miniPrev", base.miniShowPrev),
+        miniShowNext = e.optBoolean("miniNext", base.miniShowNext),
+        navLayoutMode = e.optString("navMode").enumOrNull<NavLayoutMode>() ?: base.navLayoutMode,
+        headerCollapseMode = e.optString("hdrMode").enumOrNull<HeaderCollapseMode>() ?: base.headerCollapseMode,
+        startupScreen = e.optString("startScr").enumOrNull<StartupScreenOption>() ?: base.startupScreen,
+        lastActiveTab = e.optString("lastTab").enumOrNull<LibraryTab>() ?: base.lastActiveTab,
+        fastScrollStyle = e.optString("fastScr").enumOrNull<FastScrollStyle>() ?: base.fastScrollStyle,
+        searchBarPlacement = e.optString("searchPos").enumOrNull<SearchBarPlacement>() ?: base.searchBarPlacement,
+        backBehavior = e.optString("backBeh").enumOrNull<BackBehaviorOption>() ?: base.backBehavior,
+        albumGridColumns = e.optInt("colsAlb", base.albumGridColumns).coerceIn(2, 4),
+        artistGridColumns = e.optInt("colsArt", base.artistGridColumns).coerceIn(2, 4),
+        genreGridColumns = e.optInt("colsGen", base.genreGridColumns).coerceIn(2, 4),
+        folderGridColumns = e.optInt("colsFol", base.folderGridColumns).coerceIn(2, 4),
+        thumbnailShape = e.optString("thumbShape").enumOrNull<ThumbnailShape>() ?: base.thumbnailShape,
+        subtitleFormat = e.optString("subFmt").enumOrNull<SubtitleFormatOption>() ?: base.subtitleFormat,
+        minFileSizeKb = e.optInt("minSizeKb", base.minFileSizeKb).coerceIn(0, 2048),
+        ignoreArticlePrefixes = e.optBoolean("ignArt", base.ignoreArticlePrefixes),
+        multiArtistDelimiters = e.optString("multiArt", base.multiArtistDelimiters),
+        smartPlaylistLimit = e.optInt("smartLim", base.smartPlaylistLimit).coerceIn(10, 200),
+        smartIncludeNeverPlayed = e.optBoolean("smartNever", base.smartIncludeNeverPlayed),
+        trackTapQueueRule = e.optString("tapQueue").enumOrNull<TrackTapQueueRule>() ?: base.trackTapQueueRule,
+        swipeThresholdDp = e.optDouble("swipeDp", 64.0).toFloat().coerceIn(32f, 120f),
+        shakePocketGuard = e.optBoolean("pocketGuard", base.shakePocketGuard),
+        btReconnectDelaySec = e.optInt("btDelay", base.btReconnectDelaySec).coerceIn(0, 5),
+        notifWavySeekbar = e.optBoolean("notifWavy", base.notifWavySeekbar),
+        notifShowPrevNext = e.optBoolean("notifPrevNext", base.notifShowPrevNext),
+        autoLaunchDrivingOnCarBt = e.optBoolean("autoDrive", base.autoLaunchDrivingOnCarBt),
+        sleepFadeOutSec = e.optInt("sleepFade", base.sleepFadeOutSec).coerceIn(5, 60),
+        sleepShakeToExtend = e.optBoolean("sleepShake", base.sleepShakeToExtend),
+        lyricsLineSpacing = e.optDouble("lyrSpace", 1.35).toFloat().coerceIn(1.0f, 2.2f),
+        lyricsInactiveDimness = e.optDouble("lyrDim", 0.72).toFloat().coerceIn(0.35f, 0.95f),
+        artistPhotoFetchEnabled = e.optBoolean("artPhoto", base.artistPhotoFetchEnabled),
+        artistPhotoResolution = e.optString("artPhotoRes").enumOrNull<ArtistPhotoResolution>() ?: base.artistPhotoResolution,
+        folderWatchdogEnabled = e.optBoolean("watchdog", base.folderWatchdogEnabled)
+    )
 
     private inline fun <reified T : Enum<T>> String.enumOrNull(): T? =
         enumValues<T>().firstOrNull { it.name == this }

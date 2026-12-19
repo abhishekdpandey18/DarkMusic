@@ -82,6 +82,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -98,6 +99,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -123,13 +125,31 @@ import com.example.domain.model.NowPlayingActionButton
 import com.example.domain.model.NowPlayingBgStyle
 import com.example.domain.model.RepeatModeOption
 import com.example.domain.model.SeekbarStyle
+import com.example.domain.model.TextColorMode
 import com.example.domain.model.VisualizerMode
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Replay10
+import com.example.ui.theme.AdaptiveDarkScrim
+import com.example.ui.theme.AdaptiveLightScrim
 import com.example.ui.theme.HeartRed
+import com.example.ui.theme.LightReadableInk
+import com.example.ui.theme.LocalReadableAccent
+import com.example.ui.theme.LocalReportSystemBarLight
+import com.example.ui.theme.ensureAccentReadable
+import com.example.ui.theme.ensureReadableOn
+import com.example.ui.theme.isColorLight
+import com.example.ui.theme.relativeLuminance
+import com.example.ui.theme.resolveExplicitTextColor
+import com.example.ui.theme.resolveSecondaryVariant
+import com.example.data.media.DemoMusicCatalog
+import com.example.domain.model.PhysicalDeckSkin
+import com.example.ui.util.LyricQuoteExporter
 import com.example.ui.util.formatDuration
 import com.example.ui.util.shareAudioTrack
 import com.example.ui.viewmodel.PlaybackUiState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.launch
 
 @Composable
 fun NowPlayingScreen(
@@ -152,18 +172,29 @@ fun NowPlayingScreen(
     onOpenDrivingMode: () -> Unit,
     onChangeArtStyle: (AlbumArtStyle) -> Unit,
     onChangeLyricsOffset: (Int) -> Unit,
-    onExecuteGesture: (GestureAction) -> Unit
+    onExecuteGesture: (GestureAction) -> Unit,
+    beatPulseSeq: StateFlow<Long>? = null
 ) {
     BackHandler { onBack() }
     val track = playback.currentTrack ?: return
     val skin = prefs.skin
+    val studio = prefs.studio
     val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var showLyrics by remember { mutableStateOf(false) }
+    var sleeveFlipped by remember { mutableStateOf(false) }
     var showVolumeSlider by remember { mutableStateOf(false) }
     var styleMenuExpanded by remember { mutableStateOf(false) }
     var hDragAccum by remember { mutableFloatStateOf(0f) }
     var vDragAccum by remember { mutableFloatStateOf(0f) }
+
+    val gyroTilt by rememberGyroParallaxTilt(enabled = studio.parallaxTiltEnabled)
+    val pocketBlocked by rememberPocketGuardBlocked(enabled = studio.pocketGuardShieldEnabled)
+    if (beatPulseSeq != null) {
+        BeatPulseHapticEffect(beatPulseSeq = beatPulseSeq, enabled = studio.beatPulseHapticsEnabled && playback.isPlaying)
+    }
+    val livePosForDeck by positionMsFlow.collectAsStateWithLifecycle()
     var volumeLevel by remember {
         mutableFloatStateOf(
             audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
@@ -227,26 +258,85 @@ fun NowPlayingScreen(
     } else Modifier
 
     val handleGesture: (GestureAction) -> Unit = { action ->
-        when (action) {
-            GestureAction.TOGGLE_LYRICS -> showLyrics = !showLyrics
-            GestureAction.COLLAPSE_PLAYER -> onBack()
-            else -> onExecuteGesture(action)
+        if (!pocketBlocked || action == GestureAction.COLLAPSE_PLAYER) {
+            when (action) {
+                GestureAction.TOGGLE_LYRICS -> showLyrics = !showLyrics
+                GestureAction.COLLAPSE_PLAYER -> onBack()
+                else -> onExecuteGesture(action)
+            }
         }
+    }
+
+    val hasNpCustomBg = skin.customBgUri.isNotBlank() && skin.customBgScope == BgImageScope.NOW_PLAYING_ONLY
+    val hasAnyCustomBg = skin.customBgUri.isNotBlank()
+    val sampleBgUri: String? = when {
+        hasAnyCustomBg -> skin.customBgUri
+        prefs.nowPlayingBgStyle == NowPlayingBgStyle.BLURRED_ART -> track.albumArtUri?.toString()
+        else -> null
+    }
+    val sampledLuminance = rememberImageLuminance(sampleBgUri)
+    val themeBg = MaterialTheme.colorScheme.background
+    val baseThemeBgIsLight = themeBg.alpha > 0.5f && isColorLight(themeBg)
+    val effectiveBackdropLum = when {
+        hasAnyCustomBg && sampledLuminance != null -> sampledLuminance.toDouble()
+        prefs.nowPlayingBgStyle == NowPlayingBgStyle.BLURRED_ART && sampledLuminance != null -> sampledLuminance.toDouble()
+        prefs.nowPlayingBgStyle == NowPlayingBgStyle.ANIMATED_GRADIENT -> animatedDominant.relativeLuminance()
+        else -> themeBg.relativeLuminance()
+    }
+    val explicitPrimary = resolveExplicitTextColor(skin.textColorMode, skin.customPrimaryTextHex)
+    val explicitSecondary = if (skin.textColorMode == TextColorMode.CUSTOM_HEX) {
+        com.example.ui.theme.parseHexColorOrNull(skin.customSecondaryTextHex)
+    } else null
+    val hasRichBackdrop = hasAnyCustomBg || prefs.nowPlayingBgStyle != NowPlayingBgStyle.SOLID_DARK
+    val scrimStrength = skin.npScrimOpacity.coerceIn(0f, 0.85f)
+    // Decide whether dark or light text belongs on top of the active backdrop
+    val useDarkTextOnNp = when {
+        explicitPrimary != null -> !isColorLight(explicitPrimary)
+        hasAnyCustomBg -> effectiveBackdropLum > 0.58 && scrimStrength < 0.55f
+        baseThemeBgIsLight && effectiveBackdropLum > 0.48 -> true
+        else -> false
+    }
+    val scrimColor = if (useDarkTextOnNp) AdaptiveLightScrim else AdaptiveDarkScrim
+    val scrimBaseColor = if (useDarkTextOnNp) Color(0xFFF5F6FA) else Color(0xFF0A0A0D)
+    val effectiveRefBg = if (hasRichBackdrop) scrimBaseColor else MaterialTheme.colorScheme.background
+    val npPrimaryText = explicitPrimary ?: if (hasRichBackdrop) {
+        if (useDarkTextOnNp) Color(0xFF121318) else LightReadableInk
+    } else MaterialTheme.colorScheme.onBackground
+    val npSecondaryText = explicitSecondary ?: if (hasRichBackdrop) {
+        resolveSecondaryVariant(npPrimaryText, effectiveRefBg, skin.highContrastTextBoost)
+    } else MaterialTheme.colorScheme.onSurfaceVariant
+    val npReadableAccent = ensureAccentReadable(MaterialTheme.colorScheme.primary, effectiveRefBg, minRatio = 4.5)
+    val boostPillColor = if (useDarkTextOnNp) {
+        AdaptiveLightScrim.copy(alpha = 0.78f)
+    } else {
+        AdaptiveDarkScrim.copy(alpha = 0.70f)
+    }
+    val showTextPill = skin.highContrastTextBoost && hasRichBackdrop
+    val textShadow = if (hasRichBackdrop && !useDarkTextOnNp) {
+        Shadow(color = Color(0x99000000), offset = Offset(0f, 1.5f), blurRadius = 6f)
+    } else if (hasRichBackdrop) {
+        Shadow(color = Color(0x88FFFFFF), offset = Offset(0f, 1f), blurRadius = 4f)
+    } else null
+
+    val reportSystemBarLight = LocalReportSystemBarLight.current
+    val effectiveStatusBarLight = if (hasRichBackdrop) useDarkTextOnNp else baseThemeBgIsLight
+    DisposableEffect(effectiveStatusBarLight) {
+        reportSystemBarLight(effectiveStatusBarLight)
+        onDispose { reportSystemBarLight(null) }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (hasAnyCustomBg) Color.Transparent else MaterialTheme.colorScheme.background)
             .then(edgeBorderModifier)
     ) {
         // Background Layer (custom gallery image overrides when scoped to Now Playing Only)
-        val hasNpCustomBg = skin.customBgUri.isNotBlank() && skin.customBgScope == BgImageScope.NOW_PLAYING_ONLY
         if (hasNpCustomBg) {
             CustomGalleryBackdropLayer(
                 skin = skin,
                 allowRealTimeBlur = allowRealTimeBlur,
-                dimBaseColor = MaterialTheme.colorScheme.background
+                dimBaseColor = scrimColor
             )
         } else when (prefs.nowPlayingBgStyle) {
             NowPlayingBgStyle.BLURRED_ART -> {
@@ -257,15 +347,15 @@ fun NowPlayingScreen(
                         cornerRadius = 0.dp,
                         targetSizePx = 180,
                         preferRgb565 = true,
-                        modifier = Modifier.fillMaxSize().blur(64.dp).alpha(0.38f)
+                        modifier = Modifier.fillMaxSize().blur(64.dp).alpha(0.46f)
                     )
                 }
                 Box(
                     modifier = Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
                             listOf(
-                                animatedDominant.copy(alpha = if (allowRealTimeBlur) 0.42f else 0.52f),
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.86f),
+                                animatedDominant.copy(alpha = if (allowRealTimeBlur) 0.42f else 0.56f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.78f),
                                 MaterialTheme.colorScheme.background
                             )
                         )
@@ -286,6 +376,22 @@ fun NowPlayingScreen(
                 )
             }
             NowPlayingBgStyle.SOLID_DARK -> Unit
+        }
+
+        // Adaptive readability scrim behind top bar, title, artist, lyrics & controls
+        if (hasRichBackdrop && scrimStrength > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to scrimColor.copy(alpha = (scrimStrength * 1.12f).coerceAtMost(0.92f)),
+                            0.24f to scrimColor.copy(alpha = (scrimStrength * 0.55f).coerceAtMost(0.80f)),
+                            0.56f to scrimColor.copy(alpha = (scrimStrength * 0.65f).coerceAtMost(0.84f)),
+                            1f to scrimColor.copy(alpha = (scrimStrength * 1.18f).coerceAtMost(0.95f))
+                        )
+                    )
+            )
         }
 
         // Optional Milkdrop-style ambient audio-reactive wave canvas
@@ -378,22 +484,42 @@ fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("np_collapse_button")) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.action_back), modifier = Modifier.size(30.dp))
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (playback.sleepTimerActive && playback.sleepTimerLabel != null)
-                            "SLEEP · ${playback.sleepTimerLabel}" else "NOW PLAYING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (playback.sleepTimerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 1.2.sp
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = npPrimaryText,
+                        modifier = Modifier.size(30.dp)
                     )
-                    Text(track.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (showTextPill) boostPillColor else Color.Transparent,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = if (showTextPill) 10.dp else 0.dp, vertical = if (showTextPill) 4.dp else 0.dp)
+                    ) {
+                        Text(
+                            text = if (playback.sleepTimerActive && playback.sleepTimerLabel != null)
+                                "SLEEP · ${playback.sleepTimerLabel}" else "NOW PLAYING",
+                            style = MaterialTheme.typography.labelSmall.copy(shadow = textShadow),
+                            color = if (playback.sleepTimerActive) npReadableAccent else npSecondaryText,
+                            letterSpacing = 1.2.sp
+                        )
+                        Text(
+                            track.album,
+                            style = MaterialTheme.typography.bodySmall.copy(shadow = textShadow),
+                            color = npPrimaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         IconButton(onClick = { styleMenuExpanded = true }, modifier = Modifier.testTag("np_style_button")) {
-                            Icon(Icons.Rounded.Style, contentDescription = "Switch album art style")
+                            Icon(Icons.Rounded.Style, contentDescription = "Switch album art style", tint = npPrimaryText)
                         }
                         DropdownMenu(
                             expanded = styleMenuExpanded,
@@ -405,7 +531,7 @@ fun NowPlayingScreen(
                                     text = {
                                         Text(
                                             st.label,
-                                            color = if (skin.albumArtStyle == st) MaterialTheme.colorScheme.primary
+                                            color = if (skin.albumArtStyle == st) LocalReadableAccent.current
                                             else MaterialTheme.colorScheme.onSurface
                                         )
                                     },
@@ -416,15 +542,14 @@ fun NowPlayingScreen(
                     }
                     if (prefs.drivingModeEnabled) {
                         IconButton(onClick = onOpenDrivingMode) {
-                            Icon(Icons.Rounded.DirectionsCar, contentDescription = "Driving mode", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Rounded.DirectionsCar, contentDescription = "Driving mode", tint = npReadableAccent)
                         }
                     }
                     IconButton(onClick = onOpenEqualizer, modifier = Modifier.testTag("np_equalizer_button")) {
                         Icon(
                             if (playback.sleepTimerActive) Icons.Rounded.Timer else Icons.Rounded.Equalizer,
                             contentDescription = "Audio DSP & Equalizer",
-                            tint = if (prefs.dsp.enabled || playback.sleepTimerActive) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onBackground
+                            tint = if (prefs.dsp.enabled || playback.sleepTimerActive) npReadableAccent else npPrimaryText
                         )
                     }
                 }
@@ -471,76 +596,174 @@ fun NowPlayingScreen(
                             )
                         }
 
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        AnimatedContent(
-                            targetState = track,
-                            transitionSpec = {
-                                when (skin.artTransitionStyle) {
-                                    ArtTransitionStyle.CROSSFADE -> fadeIn(tween(280)) togetherWith fadeOut(tween(220))
-                                    ArtTransitionStyle.SLIDE -> (slideInHorizontally(tween(300)) { it / 3 } + fadeIn(tween(240))) togetherWith
-                                        (slideOutHorizontally(tween(240)) { -it / 3 } + fadeOut(tween(200)))
-                                    ArtTransitionStyle.SCALE -> (scaleIn(tween(280), initialScale = 0.88f) + fadeIn(tween(240))) togetherWith
-                                        (scaleOut(tween(220), targetScale = 0.92f) + fadeOut(tween(180)))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (studio.parallaxTiltEnabled) {
+                                    rotationX = gyroTilt.pitchDeg
+                                    rotationY = gyroTilt.rollDeg
+                                    cameraDistance = 12f * density
                                 }
                             },
-                            contentKey = { it.id },
-                            label = "albumArtTransition"
-                        ) { displayedTrack ->
-                            when (skin.albumArtStyle) {
-                                AlbumArtStyle.ROUNDED_SQUARE -> AlbumArtImage(
-                                    artUri = displayedTrack.albumArtUri,
-                                    contentDescription = displayedTrack.album,
-                                    cornerRadius = skin.cornerRadiusDp.dp,
-                                    targetSizePx = 720,
-                                    preferRgb565 = largeArtRgb565,
-                                    modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
-                                )
-                                AlbumArtStyle.EDGE_TO_EDGE -> AlbumArtImage(
-                                    artUri = displayedTrack.albumArtUri,
-                                    contentDescription = displayedTrack.album,
-                                    cornerRadius = (skin.cornerRadiusDp * 0.45f).dp,
-                                    targetSizePx = 720,
-                                    preferRgb565 = largeArtRgb565,
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
-                                )
-                                AlbumArtStyle.CIRCULAR_VINYL -> Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.84f)
-                                        .aspectRatio(1f)
-                                        .graphicsLayer { rotationZ = vinylAngle }
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF0A0A0D))
-                                        .border(8.dp, Color(0xFF1F2128), CircleShape)
-                                        .then(artGestureModifier)
-                                        .testTag("np_album_art")
-                                ) {
-                                    AlbumArtImage(
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (studio.lyricCardFlipEnabled && sleeveFlipped) {
+                            LinerNotesSleeveCard(
+                                title = track.title,
+                                artist = track.artist,
+                                album = track.album,
+                                notes = if (track.isDemo) DemoMusicCatalog.demoLinerNotesFor(track.id)
+                                else "Format: ${track.formatBadge} • ${track.bitrateKbps} kbps • ${track.sampleRateHz} Hz\nFolder: ${track.folderName}",
+                                lyricsPreview = playback.lyrics,
+                                onFlipBack = { sleeveFlipped = false },
+                                modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f)
+                            )
+                        } else {
+                            AnimatedContent(
+                                targetState = track,
+                                transitionSpec = {
+                                    when (skin.artTransitionStyle) {
+                                        ArtTransitionStyle.CROSSFADE -> fadeIn(tween(280)) togetherWith fadeOut(tween(220))
+                                        ArtTransitionStyle.SLIDE -> (slideInHorizontally(tween(300)) { it / 3 } + fadeIn(tween(240))) togetherWith
+                                            (slideOutHorizontally(tween(240)) { -it / 3 } + fadeOut(tween(200)))
+                                        ArtTransitionStyle.SCALE -> (scaleIn(tween(280), initialScale = 0.88f) + fadeIn(tween(240))) togetherWith
+                                            (scaleOut(tween(220), targetScale = 0.92f) + fadeOut(tween(180)))
+                                        ArtTransitionStyle.CUBE_ROTATE -> (slideInHorizontally(tween(340)) { it / 2 } + scaleIn(tween(340), initialScale = 0.78f) + fadeIn(tween(220))) togetherWith
+                                            (slideOutHorizontally(tween(280)) { -it / 2 } + scaleOut(tween(280), targetScale = 0.78f) + fadeOut(tween(180)))
+                                        ArtTransitionStyle.NONE -> fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                                    }
+                                },
+                                contentKey = { it.id },
+                                label = "albumArtTransition"
+                            ) { displayedTrack ->
+                                if (studio.physicalDeckSkin != PhysicalDeckSkin.NONE) {
+                                    val frac = if (playback.durationMs > 0L) (livePosForDeck.toFloat() / playback.durationMs) else 0f
+                                    PhysicalDeckArtwork(
+                                        skin = studio.physicalDeckSkin,
                                         artUri = displayedTrack.albumArtUri,
-                                        contentDescription = displayedTrack.album,
-                                        cornerRadius = 180.dp,
-                                        targetSizePx = 560,
-                                        preferRgb565 = largeArtRgb565,
-                                        modifier = Modifier.fillMaxSize(0.78f).clip(CircleShape)
-                                    )
-                                    Box(
+                                        title = displayedTrack.title,
+                                        artist = displayedTrack.artist,
+                                        progressFraction = frac,
                                         modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.background)
-                                            .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                            .fillMaxWidth(0.92f)
+                                            .then(artGestureModifier)
+                                            .testTag("np_album_art")
                                     )
+                                } else {
+                                    when (skin.albumArtStyle) {
+                                        AlbumArtStyle.ROUNDED_SQUARE -> AlbumArtImage(
+                                            artUri = displayedTrack.albumArtUri,
+                                            contentDescription = displayedTrack.album,
+                                            cornerRadius = skin.cornerRadiusDp.dp,
+                                            targetSizePx = 720,
+                                            preferRgb565 = largeArtRgb565,
+                                            modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
+                                        )
+                                        AlbumArtStyle.EDGE_TO_EDGE -> AlbumArtImage(
+                                            artUri = displayedTrack.albumArtUri,
+                                            contentDescription = displayedTrack.album,
+                                            cornerRadius = (skin.cornerRadiusDp * 0.45f).dp,
+                                            targetSizePx = 720,
+                                            preferRgb565 = largeArtRgb565,
+                                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
+                                        )
+                                        AlbumArtStyle.CIRCULAR_VINYL -> Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.84f)
+                                                .aspectRatio(1f)
+                                                .graphicsLayer { rotationZ = vinylAngle }
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF0A0A0D))
+                                                .border(8.dp, Color(0xFF1F2128), CircleShape)
+                                                .then(artGestureModifier)
+                                                .testTag("np_album_art")
+                                        ) {
+                                            AlbumArtImage(
+                                                artUri = displayedTrack.albumArtUri,
+                                                contentDescription = displayedTrack.album,
+                                                cornerRadius = 180.dp,
+                                                targetSizePx = 560,
+                                                preferRgb565 = largeArtRgb565,
+                                                modifier = Modifier.fillMaxSize(0.78f).clip(CircleShape)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.background)
+                                                    .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                            )
+                                        }
+                                        AlbumArtStyle.COMPACT -> AlbumArtImage(
+                                            artUri = displayedTrack.albumArtUri,
+                                            contentDescription = displayedTrack.album,
+                                            cornerRadius = skin.cornerRadiusDp.dp,
+                                            targetSizePx = 512,
+                                            preferRgb565 = largeArtRgb565,
+                                            modifier = Modifier.fillMaxWidth(0.62f).aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
+                                        )
+                                    }
                                 }
-                                AlbumArtStyle.COMPACT -> AlbumArtImage(
-                                    artUri = displayedTrack.albumArtUri,
-                                    contentDescription = displayedTrack.album,
-                                    cornerRadius = skin.cornerRadiusDp.dp,
-                                    targetSizePx = 512,
-                                    preferRgb565 = largeArtRgb565,
-                                    modifier = Modifier.fillMaxWidth(0.62f).aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
+                            }
+                        }
+                        if (studio.lyricCardFlipEnabled && !sleeveFlipped) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.Black.copy(alpha = 0.56f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(16.dp)
+                                    .clickable { sleeveFlipped = true }
+                            ) {
+                                Text(
+                                    text = "Liner Notes",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
+                    }
+                } else if (playback.lyrics.isNotEmpty() && (studio.enhancedKaraokeLrcEnabled || studio.dualLanguageLyricsEnabled || studio.kineticTypographyMode)) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Synced Lyrics • Tap share on active line", style = MaterialTheme.typography.labelSmall, color = npSecondaryText)
+                            Text(
+                                text = "Close",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = npReadableAccent,
+                                modifier = Modifier.clickable { showLyrics = false }.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        val quoteAccentArgb = npReadableAccent.toArgb()
+                        ExpressiveLyricsList(
+                            lyrics = playback.lyrics,
+                            positionMs = livePosForDeck,
+                            skin = skin,
+                            studio = studio,
+                            primaryText = npPrimaryText,
+                            secondaryText = npSecondaryText,
+                            accentColor = npReadableAccent,
+                            onSeek = { rawTime -> onSeek((rawTime - skin.lyricsOffsetMs).coerceAtLeast(0L)) },
+                            onShareQuote = { line ->
+                                uiScope.launch {
+                                    LyricQuoteExporter.shareQuoteCard(
+                                        context = context,
+                                        quote = line.text,
+                                        trackTitle = track.title,
+                                        artist = track.artist,
+                                        accentHex = quoteAccentArgb
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 } else {
                     SyncedLyricsPanel(
@@ -560,19 +783,34 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Title + Artist + Hi-Res Signal Path Badge
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (showTextPill) boostPillColor else Color.Transparent,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = if (showTextPill) 12.dp else 0.dp,
+                        vertical = if (showTextPill) 8.dp else 0.dp
+                    )
+                ) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            shadow = textShadow
+                        ),
+                        color = npPrimaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = track.artist,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.bodyLarge.copy(shadow = textShadow),
+                        color = npSecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -582,13 +820,13 @@ fun NowPlayingScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = if (hasRichBackdrop) boostPillColor else MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
                             text = playback.signalPath.badgeText +
                                 if (prefs.dsp.enabled) " · DSP: ${prefs.dsp.activePresetName}" else "",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (hasRichBackdrop) npReadableAccent else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -612,43 +850,43 @@ fun NowPlayingScreen(
                                 Icon(
                                     if (track.isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
                                     contentDescription = "Favorite",
-                                    tint = if (track.isFavorite) HeartRed else MaterialTheme.colorScheme.onBackground
+                                    tint = if (track.isFavorite) HeartRed else npPrimaryText
                                 )
                             }
                             NowPlayingActionButton.PLAYLIST -> IconButton(onClick = onAddToPlaylist) {
-                                Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "Add to playlist")
+                                Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "Add to playlist", tint = npPrimaryText)
                             }
                             NowPlayingActionButton.VOLUME -> IconButton(onClick = { showVolumeSlider = !showVolumeSlider }) {
                                 Icon(
                                     Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Volume",
-                                    tint = if (showVolumeSlider) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                                    tint = if (showVolumeSlider) npReadableAccent else npPrimaryText
                                 )
                             }
                             NowPlayingActionButton.LYRICS -> IconButton(onClick = { showLyrics = !showLyrics }, modifier = Modifier.testTag("np_lyrics_button")) {
                                 Icon(
                                     if (outline) Icons.Outlined.Lyrics else Icons.Rounded.Lyrics,
                                     contentDescription = "Lyrics",
-                                    tint = if (showLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                                    tint = if (showLyrics) npReadableAccent else npPrimaryText
                                 )
                             }
                             NowPlayingActionButton.EQ -> IconButton(onClick = onOpenEqualizer) {
                                 Icon(
                                     Icons.Rounded.Equalizer, contentDescription = "Equalizer",
-                                    tint = if (prefs.dsp.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                                    tint = if (prefs.dsp.enabled) npReadableAccent else npPrimaryText
                                 )
                             }
                             NowPlayingActionButton.SLEEP -> IconButton(onClick = onOpenEqualizer) {
                                 Icon(
                                     if (outline) Icons.Outlined.Timer else Icons.Rounded.Timer,
                                     contentDescription = "Sleep timer",
-                                    tint = if (playback.sleepTimerActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                                    tint = if (playback.sleepTimerActive) npReadableAccent else npPrimaryText
                                 )
                             }
                             NowPlayingActionButton.SHARE -> IconButton(onClick = { shareAudioTrack(context, track) }) {
-                                Icon(if (outline) Icons.Outlined.Share else Icons.Rounded.Share, contentDescription = "Share")
+                                Icon(if (outline) Icons.Outlined.Share else Icons.Rounded.Share, contentDescription = "Share", tint = npPrimaryText)
                             }
                             NowPlayingActionButton.INFO -> IconButton(onClick = onOpenDetails) {
-                                Icon(if (outline) Icons.Outlined.Info else Icons.Rounded.Info, contentDescription = "Track info")
+                                Icon(if (outline) Icons.Outlined.Info else Icons.Rounded.Info, contentDescription = "Track info", tint = npPrimaryText)
                             }
                         }
                     }
@@ -675,6 +913,9 @@ fun NowPlayingScreen(
                 thicknessDp = skin.seekbarThicknessDp,
                 cornerRadiusDp = skin.seekbarCornerRadiusDp,
                 waveformPeaks = playback.waveformPeaks,
+                timeColor = npSecondaryText,
+                showBadgePill = showTextPill || hasAnyCustomBg,
+                pillColor = boostPillColor,
                 onSeek = onSeek
             )
 
@@ -689,15 +930,15 @@ fun NowPlayingScreen(
                 IconButton(onClick = onToggleShuffle, modifier = Modifier.testTag("np_shuffle_button")) {
                     Icon(
                         Icons.Rounded.Shuffle, contentDescription = "Shuffle",
-                        tint = if (playback.shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (playback.shuffleEnabled) npReadableAccent else npSecondaryText
                     )
                 }
                 IconButton(onClick = onPrevious, modifier = Modifier.testTag("np_prev_button")) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = npPrimaryText, modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
                 }
                 if (skin.proButtonsLayout) {
                     IconButton(onClick = { onExecuteGesture(GestureAction.SEEK_BACK_10) }) {
-                        Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds", modifier = Modifier.size(26.dp))
+                        Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds", tint = npPrimaryText, modifier = Modifier.size(26.dp))
                     }
                 }
                 Surface(
@@ -721,18 +962,17 @@ fun NowPlayingScreen(
                 }
                 if (skin.proButtonsLayout) {
                     IconButton(onClick = { onExecuteGesture(GestureAction.SEEK_FORWARD_10) }) {
-                        Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", modifier = Modifier.size(26.dp))
+                        Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds", tint = npPrimaryText, modifier = Modifier.size(26.dp))
                     }
                 }
                 IconButton(onClick = onNext, modifier = Modifier.testTag("np_next_button")) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = npPrimaryText, modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
                 }
                 IconButton(onClick = onCycleRepeat, modifier = Modifier.testTag("np_repeat_button")) {
                     Icon(
                         if (playback.repeatMode == RepeatModeOption.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         contentDescription = "Repeat",
-                        tint = if (playback.repeatMode != RepeatModeOption.OFF) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (playback.repeatMode != RepeatModeOption.OFF) npReadableAccent else npSecondaryText
                     )
                 }
             }
@@ -742,16 +982,16 @@ fun NowPlayingScreen(
             // Up Next Queue Shortcut
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                color = if (hasRichBackdrop) boostPillColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
                 modifier = Modifier.clickable(onClick = onOpenQueue).padding(bottom = 12.dp).testTag("np_queue_button")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = npPrimaryText, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Up Next (${playback.queue.size})", style = MaterialTheme.typography.labelLarge)
+                    Text("Up Next (${playback.queue.size})", style = MaterialTheme.typography.labelLarge, color = npPrimaryText)
                 }
             }
         }
@@ -766,6 +1006,9 @@ private fun SeekbarSection(
     thicknessDp: Float,
     cornerRadiusDp: Float,
     waveformPeaks: FloatArray,
+    timeColor: Color,
+    showBadgePill: Boolean,
+    pillColor: Color,
     onSeek: (Long) -> Unit
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
@@ -785,7 +1028,7 @@ private fun SeekbarSection(
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
+                inactiveTrackColor = timeColor.copy(alpha = 0.34f)
             ),
             modifier = Modifier.fillMaxWidth().testTag("np_seekbar")
         )
@@ -802,11 +1045,38 @@ private fun SeekbarSection(
             onSeekFraction = { f -> onSeek((f * duration).toLong()) },
             modifier = Modifier.fillMaxWidth().height((40f + thicknessDp * 1.4f).coerceIn(42f, 68f).dp).padding(vertical = 4.dp).testTag("np_seekbar")
         )
+        SeekbarStyle.SEGMENTED_BAR -> ThickRoundedSeekbar(
+            progress = progress,
+            thicknessDp = thicknessDp,
+            cornerRadiusDp = 4f,
+            onSeekFraction = { f -> onSeek((f * duration).toLong()) },
+            modifier = Modifier.fillMaxWidth().height(34.dp).padding(vertical = 8.dp).testTag("np_seekbar")
+        )
     }
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(formatDuration(currentPos.toLong()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(formatDuration(durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (showBadgePill) pillColor else Color.Transparent
+        ) {
+            Text(
+                formatDuration(currentPos.toLong()),
+                style = MaterialTheme.typography.labelMedium,
+                color = timeColor,
+                modifier = if (showBadgePill) Modifier.padding(horizontal = 6.dp, vertical = 2.dp) else Modifier
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = if (showBadgePill) pillColor else Color.Transparent
+        ) {
+            Text(
+                formatDuration(durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = timeColor,
+                modifier = if (showBadgePill) Modifier.padding(horizontal = 6.dp, vertical = 2.dp) else Modifier
+            )
+        }
     }
 }
 
@@ -914,9 +1184,14 @@ private fun SyncedLyricsPanel(
         if (activeIdx >= 0) listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
     }
 
+    val activeLyricColor = LocalReadableAccent.current
+    val inactiveLyricAlpha = if (com.example.ui.theme.LocalSkinConfig.current.highContrastTextBoost) 0.88f else 0.74f
+
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+        color = MaterialTheme.colorScheme.surface.copy(
+            alpha = if (com.example.ui.theme.LocalSkinConfig.current.highContrastTextBoost) 0.90f else 0.82f
+        ),
         modifier = Modifier.fillMaxSize().clickable(onClick = onDismiss)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -938,7 +1213,14 @@ private fun SyncedLyricsPanel(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clickable { onAdjustOffset(-250) }
-                    ) { Text("-250", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
+                    ) {
+                        Text(
+                            "-250",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(4.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -946,7 +1228,14 @@ private fun SyncedLyricsPanel(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clickable { onAdjustOffset(250) }
-                    ) { Text("+250", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }
+                    ) {
+                        Text(
+                            "+250",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -956,9 +1245,14 @@ private fun SyncedLyricsPanel(
                 }
                 lyrics.isEmpty() -> Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(40.dp))
+                        Icon(
+                            Icons.Rounded.Lyrics,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp)
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("No Lyrics Found", style = MaterialTheme.typography.titleMedium)
+                        Text("No Lyrics Found", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             "Add a matching .lrc file beside the audio track or embed lyrics tags.",
                             style = MaterialTheme.typography.bodySmall,
@@ -980,8 +1274,8 @@ private fun SyncedLyricsPanel(
                                 fontSize = (if (isActive) fontSizeSp + 2f else fontSizeSp).sp,
                                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
                             ),
-                            color = if (isActive) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = if (isSynced) 0.55f else 0.9f),
+                            color = if (isActive) activeLyricColor
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = if (isSynced) inactiveLyricAlpha else 0.96f),
                             textAlign = textAlign,
                             modifier = Modifier
                                 .fillMaxWidth()

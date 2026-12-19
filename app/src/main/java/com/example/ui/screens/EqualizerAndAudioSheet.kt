@@ -38,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,10 +74,15 @@ import com.example.domain.model.ParametricFilterType
 import com.example.domain.model.ReplayGainMode
 import com.example.domain.model.ResamplerQuality
 import com.example.domain.model.ReverbPreset
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Warning
+import com.example.domain.model.DspTelemetry
 import com.example.domain.model.SavedEqPreset
 import com.example.domain.model.SignalPathInfo
 import com.example.domain.model.Track
 import com.example.ui.components.DspRotaryKnob
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.pow
@@ -105,11 +111,19 @@ fun EqualizerAndAudioSheet(
     onSetSleepTimer: (Int, Boolean) -> Unit,
     onCancelSleepTimer: () -> Unit,
     onImportAutoEq: (Uri) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    loadDspTelemetry: () -> DspTelemetry = { DspTelemetry() }
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
     var customMinutesText by remember { mutableStateOf("45") }
     var editingLeftChannel by remember { mutableStateOf(true) }
+    var telemetry by remember { mutableStateOf(loadDspTelemetry()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            telemetry = loadDspTelemetry()
+            delay(400L)
+        }
+    }
     val autoEqLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(onImportAutoEq) }
@@ -152,11 +166,74 @@ fun EqualizerAndAudioSheet(
                     )
                 }
                 Switch(
-                    checked = dsp.enabled,
+                    checked = dsp.enabled && !dsp.pureDirectBypass,
+                    enabled = !dsp.pureDirectBypass,
                     onCheckedChange = { onUpdateDsp { c -> c.copy(enabled = it) } },
                     modifier = Modifier.testTag("eq_enable_switch")
                 )
             }
+
+            // Layer 1: Pure Direct / Bit-Transparent Bypass Toggle
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (dsp.pureDirectBypass) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                },
+                border = BorderStroke(
+                    width = if (dsp.pureDirectBypass) 1.5.dp else 1.dp,
+                    color = if (dsp.pureDirectBypass) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Pure Direct Bypass",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (dsp.pureDirectBypass) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                        Text(
+                            text = if (dsp.pureDirectBypass) {
+                                "Bit-transparent: all EQ, tone, crossfeed & limiter bypassed"
+                            } else {
+                                "A/B compare raw untouched ExoPlayer audio vs 64-bit DSP"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (dsp.pureDirectBypass) {
+                                MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    Switch(
+                        checked = dsp.pureDirectBypass,
+                        onCheckedChange = { bypass ->
+                            onUpdateDsp { c -> c.copy(pureDirectBypass = bypass) }
+                        },
+                        modifier = Modifier.testTag("eq_pure_direct_switch")
+                    )
+                }
+            }
+
+            // Layer 9: Live Signal Path & Fidelity Inspector
+            SignalPathInspectorCard(signalPath = signalPath, telemetry = telemetry)
 
             // Live Frequency Response Curve
             EqResponseCurve(dsp = dsp, modifier = Modifier.fillMaxWidth().height(92.dp))
@@ -528,7 +605,10 @@ fun EqualizerAndAudioSheet(
 
             // Pro Playback Engine Options
             Text("Pro Playback Engine", style = MaterialTheme.typography.titleMedium)
-            ToggleRow("Anti-Clipping Limiter", "Soft-knee limiter prevents distortion on heavy bass boost", dsp.limiterEnabled) {
+            ToggleRow("Auto Dynamic Headroom", "Automatically lowers gain so positive EQ boosts stay clip-free", dsp.autoHeadroomEnabled) {
+                onUpdateDsp { c -> c.copy(autoHeadroomEnabled = it) }
+            }
+            ToggleRow("Anti-Clipping Limiter", "Stereo-linked lookahead true-peak limiter (-0.3 dBFS ceiling)", dsp.limiterEnabled) {
                 onUpdateDsp { c -> c.copy(limiterEnabled = it) }
             }
             ToggleRow("DVC Headroom Mode", "Lowers digital ceiling for cleaner high-gain EQ curves", dsp.dvcHeadroomEnabled) {
@@ -576,7 +656,7 @@ fun EqualizerAndAudioSheet(
                     )
                 }
             }
-            ToggleRow("32-Bit Float Precision Output", "Use floating-point AudioSink when supported by hardware", dsp.floatPrecisionDsp) {
+            ToggleRow("64-Bit Float Internal DSP & Float Sink", "Double-precision RBJ math with hardware float passthrough", dsp.floatPrecisionDsp) {
                 onUpdateDsp { c -> c.copy(floatPrecisionDsp = it) }
             }
             Text("Resampler Quality", style = MaterialTheme.typography.titleSmall)
@@ -631,7 +711,7 @@ fun EqualizerAndAudioSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Active: $sleepTimerLabel", color = MaterialTheme.colorScheme.primary)
+                    Text("Active: $sleepTimerLabel", color = com.example.ui.theme.LocalReadableAccent.current)
                     OutlinedButton(onClick = onCancelSleepTimer) { Text("Cancel") }
                 }
             }
@@ -908,6 +988,116 @@ private fun ParametricEqEditor(
                 Text("Add Parametric Band")
             }
         }
+    }
+}
+
+@Composable
+private fun SignalPathInspectorCard(
+    signalPath: SignalPathInfo,
+    telemetry: DspTelemetry
+) {
+    val hasOverload = telemetry.limiterOverloadCount > 0L || telemetry.nanGuardCount > 0L
+    val sourceRate = if (signalPath.sourceSampleRateHz > 0) {
+        String.format(Locale.US, "%.1f kHz", signalPath.sourceSampleRateHz / 1000.0)
+    } else "—"
+    val sinkRate = if (telemetry.sampleRateHz > 0) {
+        String.format(Locale.US, "%.1f kHz", telemetry.sampleRateHz / 1000.0)
+    } else if (signalPath.outputSampleRateHz > 0) {
+        String.format(Locale.US, "%.1f kHz", signalPath.outputSampleRateHz / 1000.0)
+    } else "Idle"
+    val bitratePart = if (signalPath.bitrateKbps > 0) " · ${signalPath.bitrateKbps} kbps" else ""
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("signal_path_inspector_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(
+                        imageVector = if (hasOverload) Icons.Rounded.Warning else Icons.Rounded.Verified,
+                        contentDescription = null,
+                        tint = if (hasOverload) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Signal Path & Fidelity Inspector",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    text = if (telemetry.pureDirectActive) "BYPASS" else "64-BIT",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            InspectorRow(
+                label = "Source",
+                value = "${signalPath.codec} · ${signalPath.bitDepth}-bit · $sourceRate$bitratePart"
+            )
+            InspectorRow(
+                label = "DSP Engine",
+                value = if (telemetry.pureDirectActive) {
+                    "Bypass (Untouched)"
+                } else {
+                    "${telemetry.internalPrecisionLabel} · ${telemetry.activeNodesSummary}"
+                }
+            )
+            InspectorRow(
+                label = "Headroom / GR",
+                value = String.format(
+                    Locale.US,
+                    "Auto %.1f dB · Lim %.1f dB · Ovl %d",
+                    telemetry.autoHeadroomDb,
+                    telemetry.limiterGainReductionDb,
+                    telemetry.limiterOverloadCount
+                )
+            )
+            InspectorRow(
+                label = "Output Sink",
+                value = "${signalPath.outputDeviceName} · $sinkRate · ${telemetry.outputEncodingLabel}"
+            )
+            if (telemetry.bufferUnderrunCount > 0L || telemetry.nanGuardCount > 0L) {
+                InspectorRow(
+                    label = "Integrity",
+                    value = "Underruns: ${telemetry.bufferUnderrunCount} · NaN guards: ${telemetry.nanGuardCount}"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InspectorRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
     }
 }
 
