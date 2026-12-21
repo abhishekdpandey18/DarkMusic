@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,7 +89,10 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.ui.components.TrackRowItem
+import com.example.ui.components.oneUiPressScale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -136,7 +140,9 @@ fun TracksTabContent(
                 .fillMaxSize()
                 .padding(end = if (tracks.size >= 15) 18.dp else 0.dp)
         ) {
-            item(key = "tracks_header") {
+            item(key = "tracks_header", contentType = "tracks_header") {
+                val shuffleInteraction = remember { MutableInteractionSource() }
+                val playAllInteraction = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -147,9 +153,11 @@ fun TracksTabContent(
                     FilledTonalButton(
                         onClick = { onPlayTracks(tracks, 0, true) },
                         shape = RoundedCornerShape(24.dp),
+                        interactionSource = shuffleInteraction,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .oneUiPressScale(shuffleInteraction, 0.97f)
                             .testTag("tracks_shuffle_play_button")
                     ) {
                         Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -159,9 +167,11 @@ fun TracksTabContent(
                     FilledTonalButton(
                         onClick = { onPlayTracks(tracks, 0, false) },
                         shape = RoundedCornerShape(24.dp),
+                        interactionSource = playAllInteraction,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .oneUiPressScale(playAllInteraction, 0.97f)
                             .testTag("tracks_play_all_button")
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -215,15 +225,19 @@ fun TracksTabContent(
             }
         }
 
-        // Right-edge Fast-Scroll Alphabet Rail (One UI signature)
+        // Right-edge Fast-Scroll Alphabet Rail (One UI signature, throttled per letter change)
+        val haptics = LocalHapticFeedback.current
         if (tracks.size >= 15) {
             AlphabetFastScroller(
                 alphabet = alphabet,
                 onLetterSelected = { letter ->
-                    activeLetter = letter
-                    val target = letterIndexMap[letter]
-                    if (target != null) {
-                        scope.launch { listState.scrollToItem(target) }
+                    if (activeLetter != letter) {
+                        activeLetter = letter
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val target = letterIndexMap[letter]
+                        if (target != null) {
+                            scope.launch { listState.scrollToItem(target) }
+                        }
                     }
                 },
                 onDragEnd = { activeLetter = null },
@@ -336,7 +350,7 @@ fun FavoritesTabContent(
         return
     }
     LazyColumn(contentPadding = bottomPadding, modifier = Modifier.fillMaxSize()) {
-        item {
+        item(key = "favorites_header", contentType = "favorites_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -382,7 +396,7 @@ fun PlaylistsTabContent(
         contentPadding = bottomPadding,
         modifier = Modifier.fillMaxSize()
     ) {
-        item {
+        item(key = "smart_playlists_header", contentType = "section_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -415,7 +429,7 @@ fun PlaylistsTabContent(
             )
         }
 
-        item {
+        item(key = "my_playlists_header", contentType = "section_header") {
             Text(
                 "My Playlists",
                 style = MaterialTheme.typography.titleSmall,
@@ -425,7 +439,7 @@ fun PlaylistsTabContent(
         }
 
         if (userPlaylists.isEmpty()) {
-            item {
+            item(key = "empty_playlist_card", contentType = "empty_card") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(22.dp),
@@ -584,16 +598,18 @@ fun AlbumsTabContent(
             modifier = Modifier.fillMaxSize()
         ) {
             items(albums, key = { "${it.id}_${it.title}" }, contentType = { "album" }) { album ->
-                val meta = buildList {
-                    add(album.artist)
-                    if (skin.showYearInList && album.year > 0) add(album.year.toString())
-                    add("${album.tracks.size}")
-                }.joinToString(" · ")
+                val meta = if (skin.showYearInList) album.compactMeta else album.simpleMeta
+                val albumInteraction = remember { MutableInteractionSource() }
 
                 Column(
                     modifier = Modifier
+                        .oneUiPressScale(albumInteraction, 0.97f)
                         .clip(RoundedCornerShape(artCorner))
-                        .clickable { onOpenAlbum(album) }
+                        .clickable(
+                            interactionSource = albumInteraction,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = { onOpenAlbum(album) }
+                        )
                 ) {
                     AlbumArtImage(
                         artUri = album.albumArtUri,
@@ -691,7 +707,7 @@ fun ArtistsTabContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(artist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} · ${artist.trackCount} tracks",
+                        artist.subtitleLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -740,7 +756,7 @@ fun GenresTabContent(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(genre.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${genre.tracks.size} tracks",
+                        genre.trackCountLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -802,7 +818,7 @@ fun FoldersTabContent(
 
     LazyColumn(contentPadding = bottomPadding, modifier = Modifier.fillMaxSize()) {
         if (skin.folderHierarchyMode && currentParent.isNotEmpty()) {
-            item(key = "folder_up_nav") {
+            item(key = "folder_up_nav", contentType = "folder_up_nav") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -860,7 +876,7 @@ fun FoldersTabContent(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${folder.tracks.size} tracks · ${folder.path}",
+                        text = folder.subtitleLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

@@ -34,13 +34,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.Track
 import com.example.ui.components.AlbumArtImage
+import com.example.ui.components.OneUiSprings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,13 +80,27 @@ fun QueueBottomSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            val haptics = LocalHapticFeedback.current
+            val queueKeys = remember(queue) {
+                val seen = HashMap<Long, Int>(queue.size)
+                queue.map { t ->
+                    val occ = seen.getOrDefault(t.id, 0)
+                    seen[t.id] = occ + 1
+                    "${t.id}_$occ"
+                }
+            }
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                itemsIndexed(queue, key = { idx, t -> "${t.id}_$idx" }, contentType = { _, _ -> "queue_item" }) { idx, track ->
+                itemsIndexed(
+                    items = queue,
+                    key = { idx, _ -> queueKeys.getOrElse(idx) { idx.toString() } },
+                    contentType = { _, _ -> "queue_item" }
+                ) { idx, track ->
                     val isCurrent = idx == currentIndex
-                    var dragDelta by remember(idx) { mutableFloatStateOf(0f) }
+                    var dragDelta by remember(queueKeys.getOrElse(idx) { idx.toString() }) { mutableFloatStateOf(0f) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem(placementSpec = OneUiSprings.SheetOffset)
                             .background(
                                 if (isCurrent) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surface
@@ -107,9 +124,11 @@ fun QueueBottomSheet(
                                             change.consume()
                                             dragDelta += amount
                                             if (dragDelta > 70f && idx < queue.lastIndex) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onMoveItem(idx, idx + 1)
                                                 dragDelta = 0f
                                             } else if (dragDelta < -70f && idx > 0) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 onMoveItem(idx, idx - 1)
                                                 dragDelta = 0f
                                             }

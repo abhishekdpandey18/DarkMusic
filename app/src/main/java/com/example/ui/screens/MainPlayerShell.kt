@@ -8,6 +8,7 @@ import android.hardware.SensorManager
 import android.media.AudioManager
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -17,7 +18,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -119,7 +123,6 @@ fun MainPlayerShell(
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val monthlyStats by viewModel.monthlyStats.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
-    val visualizerLevels by viewModel.visualizerLevels.collectAsStateWithLifecycle()
     val allEqPresets by viewModel.allEqPresets.collectAsStateWithLifecycle()
     val eqAutoRules by viewModel.eqAutoRules.collectAsStateWithLifecycle()
     val safFolders by viewModel.safFolders.collectAsStateWithLifecycle()
@@ -140,8 +143,6 @@ fun MainPlayerShell(
     val trashBin by viewModel.trashBin.collectAsStateWithLifecycle()
     val settingsHistory by viewModel.settingsHistory.collectAsStateWithLifecycle()
     val pomodoroActive by viewModel.pomodoroActive.collectAsStateWithLifecycle()
-    val pomodoroRemainingSec by viewModel.pomodoroRemainingSec.collectAsStateWithLifecycle()
-    val currentPosLive by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         viewModel.setUiActive(true)
@@ -372,32 +373,81 @@ fun MainPlayerShell(
                             }
                         }
                     }
-                    // Horizontal Scrollable Customizable One UI Tab Strip
+                    // Horizontal Scrollable Customizable One UI Tab Strip synced with HorizontalPager
+                    val initialTabIdx = remember(visibleTabs) {
+                        visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
+                    }
+                    val pagerState = rememberPagerState(
+                        initialPage = initialTabIdx,
+                        pageCount = { visibleTabs.size }
+                    )
+                    LaunchedEffect(pagerState.currentPage, visibleTabs) {
+                        visibleTabs.getOrNull(pagerState.currentPage)?.let { tab ->
+                            if (selectedTab != tab) selectedTab = tab
+                        }
+                    }
+                    val tabScrollState = rememberScrollState()
+                    val tabAccent = MaterialTheme.colorScheme.primary
+                    val tabOnAccent = MaterialTheme.colorScheme.onPrimary
+                    val tabIdleBg = MaterialTheme.colorScheme.surfaceVariant
+                    val tabIdleFg = MaterialTheme.colorScheme.onSurfaceVariant
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+                            .horizontalScroll(tabScrollState)
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        visibleTabs.forEach { tab ->
-                            val isSelected = tab == selectedTab
+                        visibleTabs.forEachIndexed { tabIdx, tab ->
+                            val isSelected = pagerState.currentPage == tabIdx
+                            val pageOffset = ((pagerState.currentPage - tabIdx) + pagerState.currentPageOffsetFraction)
+                                .let { kotlin.math.abs(it).coerceIn(0f, 1f) }
+                            val activeFraction = 1f - pageOffset
                             val pillCorner = (prefs.skin.cornerRadiusDp * 0.85f).coerceIn(6f, 22f).dp
+                            val bg by animateColorAsState(
+                                targetValue = androidx.compose.ui.graphics.lerp(tabIdleBg, tabAccent, activeFraction),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "tabPillBg"
+                            )
+                            val fg by animateColorAsState(
+                                targetValue = androidx.compose.ui.graphics.lerp(tabIdleFg, tabOnAccent, activeFraction),
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "tabPillFg"
+                            )
+                            val pillInteraction = remember { MutableInteractionSource() }
                             Surface(
                                 shape = RoundedCornerShape(pillCorner),
-                                color = if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceVariant,
+                                color = bg,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(pillCorner))
-                                    .clickable { selectedTab = tab }
+                                    .clickable(
+                                        interactionSource = pillInteraction,
+                                        indication = androidx.compose.material3.ripple(),
+                                        onClick = {
+                                            selectedTab = tab
+                                            uiScope.launch {
+                                                pagerState.animateScrollToPage(
+                                                    page = tabIdx,
+                                                    animationSpec = com.example.ui.components.OneUiSprings.Sheet
+                                                )
+                                            }
+                                        }
+                                    )
                                     .testTag("tab_${tab.name.lowercase()}")
                             ) {
                                 Text(
                                     text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = fg,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                                 )
                             }
@@ -413,8 +463,13 @@ fun MainPlayerShell(
                             }
                         }
                     } else {
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            when (selectedTab) {
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 1,
+                            key = { idx -> visibleTabs.getOrNull(idx)?.name ?: idx.toString() },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        ) { pageIdx ->
+                            when (visibleTabs.getOrNull(pageIdx) ?: LibraryTab.TRACKS) {
                                 LibraryTab.FAVORITES -> FavoritesTabContent(
                                     tracks = favoriteTracks,
                                     currentTrackId = playback.currentTrack?.id,
@@ -524,8 +579,8 @@ fun MainPlayerShell(
         // Sub-Screen Overlays
         AnimatedVisibility(
             visible = activeCollection != null,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = fadeOut(com.example.ui.components.OneUiSprings.Sheet)
         ) {
             activeCollection?.let { col ->
                 CollectionDetailScreen(
@@ -544,8 +599,8 @@ fun MainPlayerShell(
 
         AnimatedVisibility(
             visible = showSearch,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = fadeOut(com.example.ui.components.OneUiSprings.Sheet)
         ) {
             SearchScreen(
                 tracks = visibleTracks,
@@ -579,8 +634,8 @@ fun MainPlayerShell(
 
         AnimatedVisibility(
             visible = showSettings,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = fadeOut(com.example.ui.components.OneUiSprings.Sheet)
         ) {
             SettingsAndLabsScreen(
                 prefs = prefs,
@@ -649,8 +704,8 @@ fun MainPlayerShell(
         // Offline Music Wrapped & Listening Insights Overlay (launched from Settings)
         AnimatedVisibility(
             visible = showWrapped,
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = fadeOut(com.example.ui.components.OneUiSprings.Sheet)
         ) {
             MusicWrappedScreen(
                 prefs = prefs,
@@ -696,12 +751,26 @@ fun MainPlayerShell(
             }
         }
 
-        // Full Now Playing Overlay
+        // Dimmed scrim behind Now Playing sheet transition (GPU alpha only)
         AnimatedVisibility(
             visible = showNowPlaying && playback.currentTrack != null,
-            enter = slideInVertically(spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy)) { it / 2 } + fadeIn(),
-            exit = slideOutVertically(spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy)) { it / 2 } + fadeOut()
+            enter = fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = fadeOut(com.example.ui.components.OneUiSprings.Sheet)
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.42f))
+            )
+        }
+
+        // Full Now Playing Overlay (isolated visualizerLevels collection prevents library recompositions)
+        AnimatedVisibility(
+            visible = showNowPlaying && playback.currentTrack != null,
+            enter = slideInVertically(com.example.ui.components.OneUiSprings.SheetOffset) { it / 2 } + fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = slideOutVertically(com.example.ui.components.OneUiSprings.SheetOffset) { it / 2 } + fadeOut(com.example.ui.components.OneUiSprings.Sheet)
+        ) {
+            val visualizerLevels by viewModel.visualizerLevels.collectAsStateWithLifecycle()
             NowPlayingScreen(
                 playback = playback,
                 positionMsFlow = viewModel.playbackPositionMs,
@@ -772,6 +841,8 @@ fun MainPlayerShell(
         }
 
         if (showRitualsSheet) {
+            val currentPosLive by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
+            val pomodoroRemainingSec by viewModel.pomodoroRemainingSec.collectAsStateWithLifecycle()
             val mins = pomodoroRemainingSec / 60
             val secs = pomodoroRemainingSec % 60
             RitualsAndLoopSheet(

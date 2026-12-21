@@ -1,12 +1,14 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,13 +56,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.HorizontalDivider
 import com.example.R
+import com.example.ui.components.OneUiSprings
+import com.example.ui.components.oneUiPredictiveBack
+import com.example.ui.components.oneUiPressScale
 import com.example.ui.theme.LocalReadableAccent
 import com.example.ui.theme.LocalSkinConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
@@ -68,12 +80,31 @@ internal fun OneUiSubpageScaffold(
     listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit
 ) {
-    BackHandler { onBack() }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    var backEdge by remember { mutableIntStateOf(0) }
+    PredictiveBackHandler { progress ->
+        try {
+            progress.collect { event ->
+                backProgress = event.progress
+                backEdge = event.swipeEdge
+            }
+            backProgress = 0f
+            onBack()
+        } catch (_: CancellationException) {
+            backProgress = 0f
+        }
+    }
     var showResetDialog by remember { mutableStateOf(false) }
+    val showHeaderDivider by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 12
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .oneUiPredictiveBack(backProgress, backEdge)
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -131,6 +162,13 @@ internal fun OneUiSubpageScaffold(
                     tint = LocalReadableAccent.current
                 )
             }
+        }
+
+        if (showHeaderDivider) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            )
         }
 
         LazyColumn(
@@ -253,6 +291,17 @@ internal fun OneUiSliderRow(
     range: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
+    val clamped = value.coerceIn(range.start, range.endInclusive)
+    val smoothValue by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = OneUiSprings.SliderThumb,
+        label = "oneUiSliderThumb"
+    )
+    var lastDetent by remember(range) {
+        val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
+        mutableIntStateOf((((clamped - range.start) / span) * 20f).toInt())
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -271,8 +320,16 @@ internal fun OneUiSliderRow(
             )
         }
         Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
+            value = smoothValue,
+            onValueChange = { next ->
+                val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
+                val bucket = (((next - range.start) / span) * 20f).toInt()
+                if (bucket != lastDetent) {
+                    lastDetent = bucket
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                onValueChange(next)
+            },
             valueRange = range
         )
     }
@@ -285,10 +342,19 @@ internal fun OneUiToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .oneUiPressScale(interactionSource, pressedScale = 0.985f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple()
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -297,7 +363,13 @@ internal fun OneUiToggleRow(
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = { next ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(next)
+            }
+        )
     }
 }
 

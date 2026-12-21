@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -68,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.oneUiPressScale
 import com.example.R
 import com.example.data.local.SafFolderEntity
 import com.example.data.media.PlaylistFileFormat
@@ -182,11 +185,13 @@ fun SettingsAndLabsScreen(
         targetState = activeMenu,
         transitionSpec = {
             if (targetState != null && initialState == null) {
-                (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200))) togetherWith
-                    fadeOut(tween(150))
+                (slideInHorizontally(com.example.ui.components.OneUiSprings.SheetOffset) { it / 3 } +
+                    fadeIn(com.example.ui.components.OneUiSprings.Sheet)) togetherWith
+                    fadeOut(tween(140))
             } else {
-                fadeIn(tween(180)) togetherWith
-                    (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
+                fadeIn(tween(160)) togetherWith
+                    (slideOutHorizontally(com.example.ui.components.OneUiSprings.SheetOffset) { it / 3 } +
+                        fadeOut(tween(140)))
             }
         },
         label = "settings_hub_navigation"
@@ -558,11 +563,13 @@ private fun SettingsRootHub(
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
         ) {
             if (q.isNotEmpty()) {
                 if (searchResults.isEmpty()) {
-                    item {
+                    item(key = "search_empty", contentType = "search_empty") {
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
                             contentAlignment = Alignment.Center
@@ -575,13 +582,19 @@ private fun SettingsRootHub(
                         }
                     }
                 } else {
-                    items(searchResults, key = { it.id }) { entry ->
+                    items(searchResults, key = { it.id }, contentType = { "search_result" }) { entry ->
+                        val itemInteraction = remember { MutableInteractionSource() }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSelectSearchResult(entry) }
+                                .oneUiPressScale(itemInteraction, 0.985f)
+                                .clickable(
+                                    interactionSource = itemInteraction,
+                                    indication = androidx.compose.material3.ripple(),
+                                    onClick = { onSelectSearchResult(entry) }
+                                )
                                 .testTag("settings_search_result_${entry.id}")
                         ) {
                             Row(
@@ -632,14 +645,20 @@ private fun SettingsRootHub(
                     }
                 }
             } else {
-                item(key = "insights_wrapped_card") {
+                item(key = "insights_wrapped_card", contentType = "wrapped_hero") {
+                    val wrappedInteraction = remember { MutableInteractionSource() }
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
                         tonalElevation = 2.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(onClick = onOpenWrapped)
+                            .oneUiPressScale(wrappedInteraction, 0.98f)
+                            .clickable(
+                                interactionSource = wrappedInteraction,
+                                indication = androidx.compose.material3.ripple(),
+                                onClick = onOpenWrapped
+                            )
                             .testTag("settings_insights_wrapped_card")
                     ) {
                         Row(
@@ -683,14 +702,20 @@ private fun SettingsRootHub(
                         }
                     }
                 }
-                items(SettingsMenuId.entries, key = { it.name }) { menu ->
+                items(SettingsMenuId.entries, key = { it.name }, contentType = { "menu_card" }) { menu ->
+                    val cardInteraction = remember { MutableInteractionSource() }
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surface,
                         tonalElevation = 1.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelectMenu(menu) }
+                            .oneUiPressScale(cardInteraction, 0.98f)
+                            .clickable(
+                                interactionSource = cardInteraction,
+                                indication = androidx.compose.material3.ripple(),
+                                onClick = { onSelectMenu(menu) }
+                            )
                             .testTag("settings_menu_card_${menu.number}")
                     ) {
                         Row(

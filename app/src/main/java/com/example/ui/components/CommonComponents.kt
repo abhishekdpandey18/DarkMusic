@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,12 +83,13 @@ fun AlbumArtImage(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 14.dp,
     targetSizePx: Int = 256,
-    preferRgb565: Boolean = true
+    preferRgb565: Boolean = true,
+    crossfadeMs: Int = 0
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val context = LocalContext.current
     if (artUri != null) {
-        val request = remember(context, artUri, targetSizePx, preferRgb565) {
+        val request = remember(context, artUri, targetSizePx, preferRgb565, crossfadeMs) {
             ImageRequest.Builder(context)
                 .data(artUri)
                 .size(targetSizePx.coerceIn(64, 1024))
@@ -96,7 +98,9 @@ fun AlbumArtImage(
                     else android.graphics.Bitmap.Config.ARGB_8888
                 )
                 .allowRgb565(true)
-                .crossfade(false)
+                .apply {
+                    if (crossfadeMs > 0) crossfade(crossfadeMs) else crossfade(false)
+                }
                 .placeholder(R.drawable.img_default_album_art)
                 .error(R.drawable.img_default_album_art)
                 .build()
@@ -129,19 +133,38 @@ fun TrackRowItem(
     val skin = com.example.ui.theme.LocalSkinConfig.current
     val vPad = (skin.listDensity.verticalPaddingDp * skin.densityScale).dp
     val artSize = (skin.listDensity.artSizeDp * skin.densityScale).coerceIn(38f, 68f).dp
+    val artCorner = (skin.cornerRadiusDp * 0.5f).coerceIn(4f, 18f).dp
     val titleColor = if (isCurrent) com.example.ui.theme.LocalReadableAccent.current else MaterialTheme.colorScheme.onSurface
-    val metaParts = buildList {
-        add(track.artist)
-        if (skin.showYearInList && track.year > 0) add(track.year.toString())
-        if (skin.showBitrateInList && track.bitrateKbps > 0) add("${track.bitrateKbps} kbps")
-        if (skin.showDurationInList) add(formatDuration(track.durationMs))
-        if (skin.showPathInList && track.folderName.isNotBlank()) add(track.folderName)
+    val metaText = remember(
+        track.id,
+        track.artist,
+        track.year,
+        track.bitrateKbps,
+        track.formattedDuration,
+        track.folderName,
+        skin.showYearInList,
+        skin.showBitrateInList,
+        skin.showDurationInList,
+        skin.showPathInList
+    ) {
+        val sb = StringBuilder(track.artist)
+        if (skin.showYearInList && track.year > 0) sb.append(" · ").append(track.year)
+        if (skin.showBitrateInList && track.bitrateKbps > 0) sb.append(" · ").append(track.bitrateKbps).append(" kbps")
+        if (skin.showDurationInList) sb.append(" · ").append(track.formattedDuration)
+        if (skin.showPathInList && track.folderName.isNotBlank()) sb.append(" · ").append(track.folderName)
+        sb.toString()
     }
+    val interactionSource = remember { MutableInteractionSource() }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .oneUiPressScale(interactionSource, pressedScale = 0.985f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(start = 16.dp, end = 4.dp, top = vPad, bottom = vPad),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -150,7 +173,7 @@ fun TrackRowItem(
                 artUri = track.albumArtUri,
                 contentDescription = "${track.album} artwork",
                 modifier = Modifier.size(artSize),
-                cornerRadius = (skin.cornerRadiusDp * 0.5f).coerceIn(4f, 18f).dp,
+                cornerRadius = artCorner,
                 targetSizePx = 144,
                 preferRgb565 = true
             )
@@ -158,7 +181,7 @@ fun TrackRowItem(
                 Box(
                     modifier = Modifier
                         .size(artSize)
-                        .clip(RoundedCornerShape((skin.cornerRadiusDp * 0.5f).coerceIn(4f, 18f).dp))
+                        .clip(RoundedCornerShape(artCorner))
                         .background(Color.Black.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -185,14 +208,14 @@ fun TrackRowItem(
             Spacer(modifier = Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = metaParts.joinToString(" · "),
+                    text = metaText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (skin.showFormatBadge && track.formatBadge in setOf("FLAC", "WAV", "ALAC", "OPUS")) {
+                if (skin.showFormatBadge && track.isHiResBadge) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,

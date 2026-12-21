@@ -33,11 +33,28 @@ data class Track(
     val discNumber: Int = 1,
     val isDemo: Boolean = false
 ) {
-    val formatBadge: String
-        get() {
-            val ext = filePath.substringAfterLast('.', "").uppercase()
+    val formatBadge: String = resolveFormatBadge(filePath, mimeType)
+
+    val isHiResBadge: Boolean =
+        formatBadge == "FLAC" || formatBadge == "WAV" || formatBadge == "ALAC" || formatBadge == "OPUS"
+
+    val formattedDuration: String = formatTrackDurationFast(durationMs)
+
+    val sortLetter: String = run {
+        val first = title.trimStart().firstOrNull()?.uppercaseChar() ?: '#'
+        if (first in 'A'..'Z') first.toString() else "#"
+    }
+
+    companion object {
+        private fun resolveFormatBadge(filePath: String, mimeType: String): String {
+            val dot = filePath.lastIndexOf('.')
+            if (dot >= 0 && dot < filePath.lastIndex) {
+                val ext = filePath.substring(dot + 1).uppercase()
+                when (ext) {
+                    "FLAC", "WAV", "MP3", "M4A", "AAC", "OGG", "OPUS", "ALAC" -> return ext
+                }
+            }
             return when {
-                ext in setOf("FLAC", "WAV", "MP3", "M4A", "AAC", "OGG", "OPUS", "ALAC") -> ext
                 mimeType.contains("flac", ignoreCase = true) -> "FLAC"
                 mimeType.contains("wav", ignoreCase = true) -> "WAV"
                 mimeType.contains("ogg", ignoreCase = true) -> "OGG"
@@ -48,11 +65,20 @@ data class Track(
             }
         }
 
-    val sortLetter: String
-        get() {
-            val first = title.trim().firstOrNull()?.uppercaseChar() ?: '#'
-            return if (first in 'A'..'Z') first.toString() else "#"
+        private fun formatTrackDurationFast(ms: Long): String {
+            val totalSeconds = (ms.coerceAtLeast(0L) / 1000L)
+            val hours = totalSeconds / 3600L
+            val minutes = (totalSeconds % 3600L) / 60L
+            val seconds = totalSeconds % 60L
+            val secStr = if (seconds < 10L) "0$seconds" else "$seconds"
+            return if (hours > 0L) {
+                val minStr = if (minutes < 10L) "0$minutes" else "$minutes"
+                "$hours:$minStr:$secStr"
+            } else {
+                "$minutes:$secStr"
+            }
         }
+    }
 }
 
 @Immutable
@@ -63,7 +89,10 @@ data class AlbumGroup(
     val albumArtUri: Uri?,
     val year: Int,
     val tracks: List<Track>
-)
+) {
+    val compactMeta: String = if (year > 0) "$artist · $year · ${tracks.size}" else "$artist · ${tracks.size}"
+    val simpleMeta: String = "$artist · ${tracks.size}"
+}
 
 @Immutable
 data class ArtistGroup(
@@ -72,13 +101,18 @@ data class ArtistGroup(
     val trackCount: Int,
     val albumArtUri: Uri?,
     val tracks: List<Track>
-)
+) {
+    val subtitleLabel: String =
+        "$albumCount ${if (albumCount == 1) "album" else "albums"} · $trackCount tracks"
+}
 
 @Immutable
 data class GenreGroup(
     val name: String,
     val tracks: List<Track>
-)
+) {
+    val trackCountLabel: String = "${tracks.size} tracks"
+}
 
 @Immutable
 data class FolderGroup(
@@ -86,7 +120,9 @@ data class FolderGroup(
     val name: String,
     val isHidden: Boolean,
     val tracks: List<Track>
-)
+) {
+    val subtitleLabel: String = "${tracks.size} tracks · $path"
+}
 
 @Immutable
 data class UserPlaylist(

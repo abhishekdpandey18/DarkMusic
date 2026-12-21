@@ -33,10 +33,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -241,14 +244,23 @@ private fun MiniPlayerProgressLine(
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    LinearProgressIndicator(
-        progress = { progress },
-        color = MaterialTheme.colorScheme.primary,
-        trackColor = Color.Transparent,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(2.5.dp)
             .padding(horizontal = 16.dp)
+            .height(2.5.dp)
             .clip(RoundedCornerShape(2.dp))
-    )
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .graphicsLayer {
+                    scaleX = progress
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .background(MaterialTheme.colorScheme.primary)
+        )
+    }
 }

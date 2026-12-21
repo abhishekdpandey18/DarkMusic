@@ -2,12 +2,14 @@ package com.example.ui.components
 
 import android.content.Context
 import android.media.AudioManager
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -149,6 +151,8 @@ import com.example.ui.util.shareAudioTrack
 import com.example.ui.viewmodel.PlaybackUiState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.toArgb
+import com.example.ui.components.oneUiPredictiveBack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -175,7 +179,20 @@ fun NowPlayingScreen(
     onExecuteGesture: (GestureAction) -> Unit,
     beatPulseSeq: StateFlow<Long>? = null
 ) {
-    BackHandler { onBack() }
+    var npBackProgress by remember { mutableFloatStateOf(0f) }
+    var npBackEdge by remember { mutableStateOf(0) }
+    PredictiveBackHandler { progress ->
+        try {
+            progress.collect { event ->
+                npBackProgress = event.progress
+                npBackEdge = event.swipeEdge
+            }
+            npBackProgress = 0f
+            onBack()
+        } catch (_: CancellationException) {
+            npBackProgress = 0f
+        }
+    }
     val track = playback.currentTrack ?: return
     val skin = prefs.skin
     val studio = prefs.studio
@@ -194,7 +211,6 @@ fun NowPlayingScreen(
     if (beatPulseSeq != null) {
         BeatPulseHapticEffect(beatPulseSeq = beatPulseSeq, enabled = studio.beatPulseHapticsEnabled && playback.isPlaying)
     }
-    val livePosForDeck by positionMsFlow.collectAsStateWithLifecycle()
     var volumeLevel by remember {
         mutableFloatStateOf(
             audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
@@ -208,8 +224,8 @@ fun NowPlayingScreen(
 
     val dominantTarget = playback.paletteColors?.dominant ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     val vibrantTarget = playback.paletteColors?.vibrant ?: MaterialTheme.colorScheme.primary
-    val animatedDominant by animateColorAsState(dominantTarget, tween(if (allowAmbient) 650 else 250), label = "npDom")
-    val animatedVibrant by animateColorAsState(vibrantTarget, tween(if (allowAmbient) 650 else 250), label = "npVib")
+    val animatedDominant by animateColorAsState(dominantTarget, tween(250, easing = FastOutSlowInEasing), label = "npDom")
+    val animatedVibrant by animateColorAsState(vibrantTarget, tween(250, easing = FastOutSlowInEasing), label = "npVib")
 
     val shouldAnimateBg = prefs.nowPlayingBgStyle == NowPlayingBgStyle.ANIMATED_GRADIENT && playback.isPlaying && allowAmbient
     val shouldSpinVinyl = skin.albumArtStyle == AlbumArtStyle.CIRCULAR_VINYL && playback.isPlaying
@@ -328,6 +344,7 @@ fun NowPlayingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .oneUiPredictiveBack(npBackProgress, npBackEdge)
             .background(if (hasAnyCustomBg) Color.Transparent else MaterialTheme.colorScheme.background)
             .then(edgeBorderModifier)
     ) {
@@ -638,19 +655,20 @@ fun NowPlayingScreen(
                                 label = "albumArtTransition"
                             ) { displayedTrack ->
                                 if (studio.physicalDeckSkin != PhysicalDeckSkin.NONE) {
-                                    val frac = if (playback.durationMs > 0L) (livePosForDeck.toFloat() / playback.durationMs) else 0f
-                                    PhysicalDeckArtwork(
+                                    PhysicalDeckArtworkLive(
+                                        positionMsFlow = positionMsFlow,
+                                        durationMs = playback.durationMs,
                                         skin = studio.physicalDeckSkin,
                                         artUri = displayedTrack.albumArtUri,
                                         title = displayedTrack.title,
                                         artist = displayedTrack.artist,
-                                        progressFraction = frac,
                                         modifier = Modifier
                                             .fillMaxWidth(0.92f)
                                             .then(artGestureModifier)
                                             .testTag("np_album_art")
                                     )
                                 } else {
+                                    val coverFadeMs = if (allowAmbient) 250 else 0
                                     when (skin.albumArtStyle) {
                                         AlbumArtStyle.ROUNDED_SQUARE -> AlbumArtImage(
                                             artUri = displayedTrack.albumArtUri,
@@ -658,6 +676,7 @@ fun NowPlayingScreen(
                                             cornerRadius = skin.cornerRadiusDp.dp,
                                             targetSizePx = 720,
                                             preferRgb565 = largeArtRgb565,
+                                            crossfadeMs = coverFadeMs,
                                             modifier = Modifier.fillMaxWidth(0.92f).aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
                                         )
                                         AlbumArtStyle.EDGE_TO_EDGE -> AlbumArtImage(
@@ -666,6 +685,7 @@ fun NowPlayingScreen(
                                             cornerRadius = (skin.cornerRadiusDp * 0.45f).dp,
                                             targetSizePx = 720,
                                             preferRgb565 = largeArtRgb565,
+                                            crossfadeMs = coverFadeMs,
                                             modifier = Modifier.fillMaxWidth().aspectRatio(1f).then(artGestureModifier).testTag("np_album_art")
                                         )
                                         AlbumArtStyle.CIRCULAR_VINYL -> Box(
@@ -742,9 +762,9 @@ fun NowPlayingScreen(
                             )
                         }
                         val quoteAccentArgb = npReadableAccent.toArgb()
-                        ExpressiveLyricsList(
+                        ExpressiveLyricsListLive(
+                            positionMsFlow = positionMsFlow,
                             lyrics = playback.lyrics,
-                            positionMs = livePosForDeck,
                             skin = skin,
                             studio = studio,
                             primaryText = npPrimaryText,
@@ -1011,19 +1031,39 @@ private fun SeekbarSection(
     pillColor: Color,
     onSeek: (Long) -> Unit
 ) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableFloatStateOf(0f) }
+    var lastHapticBucket by remember { mutableStateOf(-1) }
 
     val duration = durationMs.coerceAtLeast(1L)
-    val currentPos = if (isScrubbing) scrubPosition else positionMs.toFloat()
-    val progress = (currentPos / duration.toFloat()).coerceIn(0f, 1f)
+    val rawPos = if (isScrubbing) scrubPosition else positionMs.toFloat()
+    val smoothPos by animateFloatAsState(
+        targetValue = rawPos.coerceIn(0f, duration.toFloat()),
+        animationSpec = com.example.ui.components.OneUiSprings.SliderThumb,
+        label = "npSeekThumb"
+    )
+    val displayPos = if (isScrubbing) scrubPosition else smoothPos
+    val progress = (displayPos / duration.toFloat()).coerceIn(0f, 1f)
 
     when (seekbarStyle) {
         SeekbarStyle.THIN_LINE -> Slider(
-            value = currentPos.coerceIn(0f, duration.toFloat()),
-            onValueChange = { isScrubbing = true; scrubPosition = it },
-            onValueChangeFinished = { isScrubbing = false; onSeek(scrubPosition.toLong()) },
+            value = displayPos.coerceIn(0f, duration.toFloat()),
+            onValueChange = {
+                isScrubbing = true
+                scrubPosition = it
+                val bucket = ((it / duration.toFloat()) * 50f).toInt()
+                if (bucket != lastHapticBucket) {
+                    lastHapticBucket = bucket
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                }
+            },
+            onValueChangeFinished = {
+                isScrubbing = false
+                lastHapticBucket = -1
+                onSeek(scrubPosition.toLong())
+            },
             valueRange = 0f..duration.toFloat(),
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
@@ -1060,7 +1100,7 @@ private fun SeekbarSection(
             color = if (showBadgePill) pillColor else Color.Transparent
         ) {
             Text(
-                formatDuration(currentPos.toLong()),
+                formatDuration(displayPos.toLong()),
                 style = MaterialTheme.typography.labelMedium,
                 color = timeColor,
                 modifier = if (showBadgePill) Modifier.padding(horizontal = 6.dp, vertical = 2.dp) else Modifier
@@ -1266,7 +1306,11 @@ private fun SyncedLyricsPanel(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    itemsIndexed(lyrics) { idx, line ->
+                    itemsIndexed(
+                        items = lyrics,
+                        key = { idx, line -> "${idx}_${line.timeMs}" },
+                        contentType = { _, _ -> "lyric_line" }
+                    ) { idx, line ->
                         val isActive = idx == activeIdx
                         Text(
                             text = line.text,
@@ -1288,4 +1332,54 @@ private fun SyncedLyricsPanel(
             }
         }
     }
+}
+
+@Composable
+private fun PhysicalDeckArtworkLive(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    skin: PhysicalDeckSkin,
+    artUri: android.net.Uri?,
+    title: String,
+    artist: String,
+    modifier: Modifier = Modifier
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val frac = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    PhysicalDeckArtwork(
+        skin = skin,
+        artUri = artUri,
+        title = title,
+        artist = artist,
+        progressFraction = frac,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun ExpressiveLyricsListLive(
+    positionMsFlow: StateFlow<Long>,
+    lyrics: List<LyricLine>,
+    skin: com.example.domain.model.SkinConfig,
+    studio: com.example.domain.model.StudioConfig,
+    primaryText: Color,
+    secondaryText: Color,
+    accentColor: Color,
+    onSeek: (Long) -> Unit,
+    onShareQuote: (LyricLine) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    ExpressiveLyricsList(
+        lyrics = lyrics,
+        positionMs = positionMs,
+        skin = skin,
+        studio = studio,
+        primaryText = primaryText,
+        secondaryText = secondaryText,
+        accentColor = accentColor,
+        onSeek = onSeek,
+        onShareQuote = onShareQuote,
+        modifier = modifier
+    )
 }
