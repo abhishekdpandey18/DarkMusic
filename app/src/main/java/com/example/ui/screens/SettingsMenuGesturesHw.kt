@@ -74,6 +74,22 @@ internal fun SettingsMenuGesturesHwScreen(
         onResetSection = onResetSection,
         listState = listState
     ) {
+        item(key = "m6_cover_gestures") {
+            CoverArtGesturesCard(
+                studio = studio,
+                onUpdateStudio = onUpdateStudio
+            )
+        }
+
+        item(key = "m6_notif_studio") {
+            NotificationPlayerStudioCard(
+                studio = studio,
+                skin = skin,
+                onUpdateStudio = onUpdateStudio,
+                onUpdateSkin = onUpdateSkin
+            )
+        }
+
         item(key = "m6_gesture_map") {
             GestureMapperCard(gestures = prefs.gestures, onUpdateGestures = onUpdateGestures)
         }

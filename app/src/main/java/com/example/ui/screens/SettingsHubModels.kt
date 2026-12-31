@@ -12,6 +12,8 @@ import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.domain.model.PRO_CUSTOMIZATION_CATALOG
+import com.example.domain.model.ProOptionGroup
 
 enum class SettingsMenuId(
     val number: Int,
@@ -23,64 +25,64 @@ enum class SettingsMenuId(
 ) {
     LOOK_THEME(
         number = 1,
-        title = "Look, Theme & Background",
-        summary = "Themes, wallpaper blur & contrast, accents, fonts, text readability & skin slots",
+        title = "Appearance",
+        summary = "Theme, colors, icons & fonts",
         featureCount = 16,
         icon = Icons.Rounded.Palette,
         badgeColor = Color(0xFF3B82F6)
     ),
     NOW_PLAYING(
         number = 2,
-        title = "Now Playing & Visualizer",
-        summary = "Layouts, vinyl RPM, seekbar & waveform, play button, badges & visualizers",
+        title = "Now Playing",
+        summary = "Layout, landscape & visualizer",
         featureCount = 16,
         icon = Icons.Rounded.Album,
         badgeColor = Color(0xFF8B5CF6)
     ),
     MINI_NAV(
         number = 3,
-        title = "Mini Player & Navigation",
-        summary = "Mini player style, tab order & Composers, bottom bar, startup & back rules",
+        title = "Navigation",
+        summary = "Mini player, tabs & startup",
         featureCount = 12,
         icon = Icons.Rounded.ViewCarousel,
         badgeColor = Color(0xFF0EA5E9)
     ),
     LIBRARY_GRID(
         number = 4,
-        title = "Library, Grids & Filters",
-        summary = "Columns per tab, thumbnail shape, duration/size filters, smart rules & queue",
+        title = "Library",
+        summary = "Grids, density & smart filters",
         featureCount = 13,
         icon = Icons.Rounded.LibraryMusic,
         badgeColor = Color(0xFF10B981)
     ),
     AUDIO_DSP(
         number = 5,
-        title = "Audio Engine, EQ & DSP",
-        summary = "5–32 & parametric EQ, AutoEq, DVC, reverb, ReplayGain, crossfade & buffer",
+        title = "Audio & Equalizer",
+        summary = "EQ, volume boost & DSP",
         featureCount = 17,
         icon = Icons.Rounded.Equalizer,
         badgeColor = Color(0xFFF59E0B)
     ),
     GESTURES_HW(
         number = 6,
-        title = "Gestures, Hardware & Lock",
-        summary = "Swipe map, pocket-safe shake skip, BT delay, notification, sleep & widgets",
+        title = "Gestures & Hardware",
+        summary = "Swipes, headset & notifications",
         featureCount = 11,
         icon = Icons.Rounded.TouchApp,
         badgeColor = Color(0xFFEC4899)
     ),
     LYRICS_TAGS(
         number = 7,
-        title = "Lyrics, Tags & Artwork",
-        summary = "Line spacing, ±50ms offset, tag & lyrics editor, art fetcher, CUE & playlists",
+        title = "Lyrics & Tags",
+        summary = "Sync, artwork & playlists",
         featureCount = 8,
         icon = Icons.Rounded.Lyrics,
         badgeColor = Color(0xFF14B8A6)
     ),
     PERF_BACKUP(
         number = 8,
-        title = "Insights, Performance & Backup",
-        summary = "Music Wrapped, RAM profile, cache cleaner, watchdog, telemetry & JSON backup",
+        title = "System & Backup",
+        summary = "Performance, cache & restore",
         featureCount = 7,
         icon = Icons.Rounded.Speed,
         badgeColor = Color(0xFF6366F1)
@@ -117,9 +119,12 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("m1_sys_bar_tint", 15, SettingsMenuId.LOOK_THEME, "Status & Nav Bar Tint", "Auto, Transparent, or Solid bar chrome", "status bar navigation bar tint chrome transparent solid"),
     SettingsSearchEntry("m1_skin_slots", 16, SettingsMenuId.LOOK_THEME, "Saved Skin Slots", "Save, load, and delete custom theme snapshots", "skin slot preset save load snapshot"),
     SettingsSearchEntry("m1_visual_comfort", 105, SettingsMenuId.LOOK_THEME, "Visual Comfort & Color-Blind", "Mesh drift, sunset shift, OLED guard, collages & color-blind modes", "mesh gradient sunset amber oled burn in collage mosaic color blind protanopia deuteranopia tritanopia"),
+    SettingsSearchEntry("m1_launcher_icon", 114, SettingsMenuId.LOOK_THEME, "App Icon & Theme Icons", "Switch 4 One UI Dark launcher icons and internal icon packs", "app icon launcher alias one ui amoled titanium crimson vinyl pack"),
 
     // Menu 2: Now Playing Screen & Visualizer (17–32)
     SettingsSearchEntry("m2_decks_physics", 106, SettingsMenuId.NOW_PLAYING, "Deck Skins, Haptics & Stand Mode", "Cassette, Walkman, CD jewel-case, 3D tilt, sleeve flip & clock stand", "cassette walkman cd jewel case parallax tilt lyric flip haptics beat pulse pocket guard desk clock stand"),
+    SettingsSearchEntry("m2_orientation_split", 115, SettingsMenuId.NOW_PLAYING, "Orientation & Landscape Split View", "Rotation lock, morph/elastic transition, swap panes, split ratio & tabs", "orientation rotation lock portrait landscape split ratio swap panes lyrics queue"),
+    SettingsSearchEntry("m2_landscape_studio", 121, SettingsMenuId.NOW_PLAYING, "Horizontal Library & Preview", "Split ratio (60/40–70/30), swap sides, preview density, artwork scale, zoom animation, parallax, tabs & immersive mode", "horizontal landscape split preview ratio swap 60 40 70 30 50 55 65 density compact minimal artwork scale zoom animation slide fade parallax visualizer seekbar boost pill immersive tabs header"),
     SettingsSearchEntry("m2_layout_preset", 17, SettingsMenuId.NOW_PLAYING, "Now Playing Layout Preset", "Standard, Compact, Edge-to-Edge, Split Landscape", "layout preset standard compact edge split landscape tablet"),
     SettingsSearchEntry("m2_art_style", 18, SettingsMenuId.NOW_PLAYING, "Album Art Style", "Rounded Square, Edge-to-Edge, Circular Vinyl, Compact", "album art style rounded vinyl square compact"),
     SettingsSearchEntry("m2_vinyl", 19, SettingsMenuId.NOW_PLAYING, "Vinyl RPM & Pause Deceleration", "33⅓ / 45 RPM spin speed and smooth coast", "vinyl rpm 33 45 spin deceleration pause"),
@@ -192,6 +197,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("m5_ambient_mixer", 102, SettingsMenuId.AUDIO_DSP, "Ambient Soundscape Mixer", "Layer rain, fireplace, café, vinyl dust or brown noise", "ambient soundscape mixer rain fireplace cafe brown noise"),
     SettingsSearchEntry("m5_vocal_night", 103, SettingsMenuId.AUDIO_DSP, "Vocal Isolator, Night Mode & Curve", "Karaoke reducer/boost, night compressor, BPM & log fade", "vocal isolator karaoke boost night mode compressor crossfade curve bpm logarithmic fade"),
     SettingsSearchEntry("m5_usb_dac_safety", 104, SettingsMenuId.AUDIO_DSP, "USB DAC, Ducking & Ear Protection", "USB-C DAC status, nav ducking % & safe session reminder", "usb dac exclusive bit perfect ducking navigation ear protection"),
+    SettingsSearchEntry("m5_volume_booster", 116, SettingsMenuId.AUDIO_DSP, "Volume Booster (Up to 500%)", "LoudnessEnhancer + soft-knee limiter & global session 0 mode", "volume booster 500% loud loudness enhancer dynamics processing limiter global"),
 
     // Menu 6: Gestures, Hardware Buttons & Lock Screen (75–85)
     SettingsSearchEntry("m6_gesture_map", 75, SettingsMenuId.GESTURES_HW, "Album Art & Mini Gestures", "Swipe, double-tap, and long-press actions", "gesture map swipe double tap long press album art mini"),
@@ -206,6 +212,9 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("m6_sleep_fade", 84, SettingsMenuId.GESTURES_HW, "Sleep Timer Fade & Shake", "5–60s fade-out and shake-to-extend", "sleep timer fade out shake extend"),
     SettingsSearchEntry("m6_widget", 85, SettingsMenuId.GESTURES_HW, "Home Screen Widget Studio", "Theme, layout, alpha, radius & accent sync", "widget theme layout alpha radius accent glance"),
     SettingsSearchEntry("m6_ecosystem", 111, SettingsMenuId.GESTURES_HW, "Transport Rules & Ecosystem", "Quick Settings tile, shortcuts, Tasker intents, shuffle algorithm & audio focus", "quick settings tile shortcut tasker macrodroid android auto wear os cast audio focus shuffle algorithm seek step car bluetooth"),
+    SettingsSearchEntry("m6_cover_gestures", 117, SettingsMenuId.GESTURES_HW, "Interactive Cover Art Gestures", "Double-tap left/right halves to seek 5s-30s or trigger actions", "cover art double tap seek 5s 10s 15s 30s left right"),
+    SettingsSearchEntry("m6_notif_studio", 118, SettingsMenuId.GESTURES_HW, "Customizable Notification Player", "Reorder buttons, blur/AMOLED/One UI Cyan bg, seekbar & timestamps", "notification bar custom remoteviews buttons order amoled blur cyan timestamp compact"),
+    SettingsSearchEntry("m6_text_banner", 119, SettingsMenuId.GESTURES_HW, "Text Banner (Say-It-Loud Mode)", "Standalone full-screen glowing marquee, neon wave & LED dot-matrix sign", "text banner marquee say it loud screen sign led neon wave"),
 
     // Menu 7: Lyrics, Tags & Album Art Engine (86–93)
     SettingsSearchEntry("m7_lyrics_style", 86, SettingsMenuId.LYRICS_TAGS, "Lyrics Font, Spacing & Dimness", "Font size, alignment, spacing & inactive fade", "lyrics font alignment spacing dimness inactive"),
@@ -216,6 +225,7 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("m7_artist_photo", 91, SettingsMenuId.LYRICS_TAGS, "Artist Photo Fetch & Cap", "Optional artist images with resolution cap", "artist photo fetch resolution cap 300 600 1000"),
     SettingsSearchEntry("m7_cue_sheets", 92, SettingsMenuId.LYRICS_TAGS, "CUE Sheet Virtual Tracks", "Import and split .cue disc images", "cue sheet virtual tracks import clear"),
     SettingsSearchEntry("m7_playlist_io", 93, SettingsMenuId.LYRICS_TAGS, "Playlist Import & Export", "Support for .m3u, .m3u8, .pls & .wpl", "playlist import export m3u m3u8 pls wpl"),
+    SettingsSearchEntry("m7_fullscreen_lyrics", 120, SettingsMenuId.LYRICS_TAGS, "Full-Screen Animated Lyrics", "Karaoke glow, kinetic wave, typewriter pulse, weight, size & alignment", "full screen animated lyrics karaoke glow wave bounce typewriter neon pulse"),
 
     // Menu 8: Performance, Diagnostics & Backup (94–100)
     SettingsSearchEntry("m8_ram_profile", 94, SettingsMenuId.PERF_BACKUP, "RAM & Performance Profile", "2–3GB, 4–6GB, 8+GB + Lightweight Mode", "ram performance profile optimization low end lightweight"),
@@ -223,8 +233,25 @@ val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("m8_folder_watchdog", 96, SettingsMenuId.PERF_BACKUP, "Folder Watchdog & Rescan", "Auto-scan new audio, delta sync & full rescan", "folder watchdog auto scan rescan delta full saf"),
     SettingsSearchEntry("m8_diagnostics", 97, SettingsMenuId.PERF_BACKUP, "Diagnostics & Underrun Counter", "Heap, DSP frame time, limiter & buffer underruns", "diagnostics telemetry heap dsp frame time underrun overload"),
     SettingsSearchEntry("m8_stats_streak", 98, SettingsMenuId.PERF_BACKUP, "Listening Stats & Wrapped", "Offline monthly/yearly Wrapped, Story Mode, streaks & share cards", "listening stats insights wrapped month year story export card incognito streak artists flac"),
-    SettingsSearchEntry("m8_backup_restore", 99, SettingsMenuId.PERF_BACKUP, "Full Backup & Restore (JSON)", "Export or import playlists, play sessions, preferences & DSP", "backup restore json export import wrapped play sessions"),
+    SettingsSearchEntry("m8_backup_restore", 99, SettingsMenuId.PERF_BACKUP, "Export, Share & Restore Settings", "Save or share complete JSON backup across updates & devices", "export share transfer device update migration backup restore json import settings full everything wrapped play sessions"),
     SettingsSearchEntry("m8_factory_reset", 100, SettingsMenuId.PERF_BACKUP, "Global & Section Reset", "Restore clean Samsung One UI defaults safely", "reset defaults factory restore"),
     SettingsSearchEntry("m8_profiles_history", 112, SettingsMenuId.PERF_BACKUP, "Profiles, Guest Mode & Undo History", "Personal/Workout/Car/Guest profile, night mode, battery saver & undo stack", "profile guest mode workout car night 11pm battery saver ui click sound undo history snapshot"),
     SettingsSearchEntry("m8_guided_tour", 113, SettingsMenuId.PERF_BACKUP, "Guided Tour & Audiophile Sandbox", "Walkthrough of demo tracks, analog DSP warmth, deck skins & karaoke lyrics", "guided tour onboarding sandbox demo walkthrough tutorial")
-)
+) + PRO_CUSTOMIZATION_CATALOG.map { def ->
+    val targetMenu = when (def.group) {
+        ProOptionGroup.PLAYBACK, ProOptionGroup.AUDIO -> SettingsMenuId.AUDIO_DSP
+        ProOptionGroup.VISUALS, ProOptionGroup.CONTROLS -> SettingsMenuId.NOW_PLAYING
+        ProOptionGroup.LIBRARY, ProOptionGroup.SEARCH -> SettingsMenuId.LIBRARY_GRID
+        ProOptionGroup.LYRICS -> SettingsMenuId.LYRICS_TAGS
+        ProOptionGroup.GESTURES, ProOptionGroup.NOTIFICATIONS -> SettingsMenuId.GESTURES_HW
+        ProOptionGroup.SYSTEM -> SettingsMenuId.PERF_BACKUP
+    }
+    SettingsSearchEntry(
+        id = "pro_${def.id}",
+        featureNumber = 121 + def.number,
+        menu = targetMenu,
+        title = def.title,
+        subtitle = "More Customization · ${def.group.label}",
+        keywords = "${def.keywords} ${def.group.label.lowercase()} pro custom"
+    )
+}

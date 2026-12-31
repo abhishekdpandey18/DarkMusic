@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist Samsung One UI sound wave bars inside 66dp safe zone -->
+    <path
+        android:fillColor="#FF2E7DFF"
+        android:pathData="M35,48a3,3 0,0 1,6 0v12a3,3 0,0 1,-6 0z" />
+    <path
+        android:fillColor="#FF5A9BFF"
+        android:pathData="M45,39a3,3 0,0 1,6 0v30a3,3 0,0 1,-6 0z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M55,33a3,3 0,0 1,6 0v42a3,3 0,0 1,-6 0z" />
+    <path
+        android:fillColor="#FF5A9BFF"
+        android:pathData="M65,42a3,3 0,0 1,6 0v24a3,3 0,0 1,-6 0z" />
+</vector>

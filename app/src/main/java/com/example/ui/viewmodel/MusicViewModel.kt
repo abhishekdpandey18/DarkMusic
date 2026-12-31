@@ -1,11 +1,15 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.ClipData
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -159,6 +163,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val beatPulseSeq: StateFlow<Long> = app.dspAudioProcessor.beatPulseSeq
     val currentOutputRoute: StateFlow<OutputRoute> = app.audioRouteMonitor.currentRoute
     val usbDacStatus: StateFlow<UsbDacStatus> = app.usbDacMonitor.status
+    val volumeBoostStatus: StateFlow<com.example.domain.model.VolumeBoostStatus> = app.volumeBoosterEngine.status
 
     val smartRules: StateFlow<List<SmartPlaylistRule>> = prefsRepo.smartRules.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
@@ -945,11 +950,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun emitToast(msg: String) { _toastMessage.tryEmit(msg) }
 
-    fun exportBackup(uri: Uri) {
+    fun exportBackup(uri: Uri, settingsOnly: Boolean = false) {
         viewModelScope.launch {
-            backupManager.exportToUri(uri)
+            backupManager.exportToUri(uri, settingsOnly = settingsOnly)
                 .onSuccess { _toastMessage.tryEmit(it) }
-                .onFailure { _toastMessage.tryEmit("Backup failed: ${it.message}") }
+                .onFailure { _toastMessage.tryEmit("Export failed: ${it.message}") }
+        }
+    }
+
+    fun shareBackupFile(context: Context, settingsOnly: Boolean = false) {
+        viewModelScope.launch {
+            backupManager.createShareableBackupFile(settingsOnly = settingsOnly)
+                .onSuccess { file ->
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file
+                    )
+                    val label = if (settingsOnly) "Dark-Player Settings" else "Dark-Player Full Backup"
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, label)
+                        clipData = ClipData.newUri(context.contentResolver, label, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(sendIntent, "Share $label").apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (context !is android.app.Activity) {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    runCatching { context.startActivity(chooser) }
+                        .onFailure { _toastMessage.tryEmit("No app found to share backup file.") }
+                }
+                .onFailure { _toastMessage.tryEmit("Share failed: ${it.message}") }
         }
     }
 
@@ -1363,6 +1398,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             PlaylistPortability.exportPlaylist(app, uri, playlist.name, tracks, format)
                 .onSuccess { _toastMessage.tryEmit(it) }
                 .onFailure { _toastMessage.tryEmit("Playlist export failed: ${it.message}") }
+        }
+    }
+
+    fun switchLauncherIcon(style: com.example.domain.model.LauncherIconStyle) {
+        val ok = com.example.ui.util.LauncherIconManager.applyLauncherIcon(app, style)
+        if (ok) {
+            updateStudio { it.copy(launcherIconStyle = style) }
+            _toastMessage.tryEmit("Launcher icon set to ${style.label}. Home screen updates shortly.")
+        } else {
+            _toastMessage.tryEmit("Could not switch launcher icon on this device.")
         }
     }
 

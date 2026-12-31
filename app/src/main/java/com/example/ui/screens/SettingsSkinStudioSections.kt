@@ -183,6 +183,7 @@ internal fun ThemeAndSkinStudioCard(
         ) {
             AccentOption.entries.forEach { accent ->
                 val swatch = when (accent) {
+                    AccentOption.CYAN -> com.example.ui.theme.AccentCyan
                     AccentOption.VIBRANT_BLUE -> AccentVibrantBlue
                     AccentOption.PURPLE -> AccentElectricPurple
                     AccentOption.EMERALD -> AccentEmerald

@@ -51,7 +51,9 @@ internal fun SettingsMenuAudioDspScreen(
     onUpdateStudio: ((StudioConfig) -> StudioConfig) -> Unit,
     onSetSkipSilence: (Boolean) -> Unit,
     onSetSmartVolume: (Boolean) -> Unit,
-    onResetSection: () -> Unit
+    onResetSection: () -> Unit,
+    volumeBoostStatus: com.example.domain.model.VolumeBoostStatus = com.example.domain.model.VolumeBoostStatus(),
+    onOpenVolumeBooster: () -> Unit = {}
 ) {
     val d = prefs.dsp
     val keys = listOf(
@@ -79,6 +81,15 @@ internal fun SettingsMenuAudioDspScreen(
         onResetSection = onResetSection,
         listState = listState
     ) {
+        item(key = "m5_volume_booster") {
+            VolumeBoosterSettingsCard(
+                studio = prefs.studio,
+                status = volumeBoostStatus,
+                onUpdateStudio = onUpdateStudio,
+                onOpenVolumeBooster = onOpenVolumeBooster
+            )
+        }
+
         item(key = "m5_eq_deck") {
             OneUiHighlightCard(highlighted = highlightId in listOf("m5_eq_deck", "m5_autoeq")) {
                 Row(

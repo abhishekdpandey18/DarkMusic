@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -43,6 +44,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
@@ -144,7 +147,8 @@ fun SettingsAndLabsScreen(
     onUpdateDsp: ((DspConfig) -> DspConfig) -> Unit,
     onSetSkipSilence: (Boolean) -> Unit,
     onSetSmartVolume: (Boolean) -> Unit,
-    onExportBackup: (Uri) -> Unit,
+    onExportBackup: (Uri, Boolean) -> Unit,
+    onShareBackup: (Boolean) -> Unit = {},
     onImportBackup: (Uri) -> Unit,
     onOpenWrapped: () -> Unit,
     usbDacStatus: UsbDacStatus = UsbDacStatus(),
@@ -153,14 +157,20 @@ fun SettingsAndLabsScreen(
     onOpenLibraryTools: (Int) -> Unit = {},
     onOpenRituals: () -> Unit = {},
     settingsHistory: List<SettingsHistoryEntry> = emptyList(),
-    onUndoLastSettingChange: () -> Unit = {}
+    onUndoLastSettingChange: () -> Unit = {},
+    volumeBoostStatus: com.example.domain.model.VolumeBoostStatus = com.example.domain.model.VolumeBoostStatus(),
+    onOpenVolumeBooster: () -> Unit = {},
+    onSwitchLauncherIcon: (com.example.domain.model.LauncherIconStyle) -> Unit = {},
+    onOpenTextBanner: () -> Unit = {}
 ) {
     var activeMenu by remember { mutableStateOf<SettingsMenuId?>(null) }
     var highlightId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var showGuidedTour by remember { mutableStateOf(false) }
+    var showProCustomization by remember { mutableStateOf(false) }
+    var proHighlightId by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = activeMenu == null) { onBack() }
+    BackHandler(enabled = activeMenu == null && !showProCustomization) { onBack() }
 
     val openSubpage: (SettingsMenuId, String?) -> Unit = { menu, targetId ->
         highlightId = targetId
@@ -172,8 +182,8 @@ fun SettingsAndLabsScreen(
     }
 
     val resetAllDefaults: () -> Unit = {
-        onSetThemeMode(ThemeModeOption.CHARCOAL)
-        onSetAccentOption(AccentOption.VIBRANT_BLUE)
+        onSetThemeMode(ThemeModeOption.AMOLED)
+        onSetAccentOption(AccentOption.CYAN)
         onSetNpBgStyle(NowPlayingBgStyle.BLURRED_ART)
         onSetTabOrder(LibraryTab.DEFAULT_ORDER)
         onUpdateSkin { SkinConfig() }
@@ -181,6 +191,209 @@ fun SettingsAndLabsScreen(
         onResetDsp()
     }
 
+    val adaptive = com.example.ui.components.LocalAdaptiveLayoutInfo.current
+    val isTwoPane = adaptive.isExpandedWidth
+
+    if (isTwoPane) {
+        val selectedPane = activeMenu ?: SettingsMenuId.LOOK_THEME
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(0.40f)) {
+                SettingsRootHub(
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    onBack = onBack,
+                    onOpenWrapped = onOpenWrapped,
+                    onOpenTextBanner = onOpenTextBanner,
+                    onOpenProCustomization = {
+                        proHighlightId = null
+                        showProCustomization = true
+                    },
+                    onOpenBackupShare = {
+                        showProCustomization = false
+                        openSubpage(SettingsMenuId.PERF_BACKUP, "m8_backup_restore")
+                    },
+                    onSelectMenu = {
+                        showProCustomization = false
+                        openSubpage(it, null)
+                    },
+                    onSelectSearchResult = { entry ->
+                        when {
+                            entry.id == "m8_stats_streak" -> onOpenWrapped()
+                            entry.id == "m6_text_banner" -> onOpenTextBanner()
+                            entry.id.startsWith("pro_") -> {
+                                proHighlightId = entry.id.removePrefix("pro_")
+                                showProCustomization = true
+                            }
+                            else -> {
+                                showProCustomization = false
+                                openSubpage(entry.menu, entry.id)
+                            }
+                        }
+                    }
+                )
+            }
+            Box(modifier = Modifier.width(1.dp).fillMaxSize().background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)))
+            Box(modifier = Modifier.weight(0.60f)) {
+                if (showProCustomization) {
+                    SettingsProCustomizationScreen(
+                        studio = prefs.studio,
+                        initialHighlightId = proHighlightId,
+                        onUpdateStudio = onUpdateStudio,
+                        onBack = { showProCustomization = false }
+                    )
+                } else {
+                AnimatedContent(
+                    targetState = selectedPane,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    label = "settings_tablet_detail"
+                ) { menu ->
+                    when (menu) {
+                        SettingsMenuId.LOOK_THEME -> SettingsMenuLookThemeScreen(
+                            prefs = prefs,
+                            skinSlots = skinSlots,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            onBack = onBack,
+                            onSetThemeMode = onSetThemeMode,
+                            onSetAccentOption = onSetAccentOption,
+                            onSetNpBgStyle = onSetNpBgStyle,
+                            onUpdateSkin = onUpdateSkin,
+                            onUpdateStudio = onUpdateStudio,
+                            onPickGalleryBg = onPickGalleryBg,
+                            onClearGalleryBg = onClearGalleryBg,
+                            onSaveSkinSlot = onSaveSkinSlot,
+                            onApplySkinSlot = onApplySkinSlot,
+                            onDeleteSkinSlot = onDeleteSkinSlot,
+                            onSwitchLauncherIcon = onSwitchLauncherIcon,
+                            onResetSection = { onUpdateSkin { SkinConfig() } }
+                        )
+                        SettingsMenuId.NOW_PLAYING -> SettingsMenuNowPlayingScreen(
+                            prefs = prefs,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            onBack = onBack,
+                            onSetNpBgStyle = onSetNpBgStyle,
+                            onUpdateSkin = onUpdateSkin,
+                            onUpdateStudio = onUpdateStudio,
+                            onOpenStandMode = onOpenStandMode,
+                            onResetSection = { onUpdateSkin { SkinConfig() } }
+                        )
+                        SettingsMenuId.MINI_NAV -> SettingsMenuMiniNavScreen(
+                            prefs = prefs,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            onBack = onBack,
+                            onSetTabOrder = onSetTabOrder,
+                            onUpdateSkin = onUpdateSkin,
+                            onUpdateStudio = onUpdateStudio,
+                            onResetSection = { onSetTabOrder(LibraryTab.DEFAULT_ORDER) }
+                        )
+                        SettingsMenuId.LIBRARY_GRID -> SettingsMenuLibraryFiltersScreen(
+                            prefs = prefs,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            onBack = onBack,
+                            onUpdateSkin = onUpdateSkin,
+                            onUpdateStudio = onUpdateStudio,
+                            onOpenLibraryTools = onOpenLibraryTools,
+                            onOpenRituals = onOpenRituals,
+                            onSetIgnoreShortClips = onSetIgnoreShortClips,
+                            onResetSection = { onSetIgnoreShortClips(false, 30) }
+                        )
+                        SettingsMenuId.AUDIO_DSP -> SettingsMenuAudioDspScreen(
+                            prefs = prefs,
+                            usbDacStatus = usbDacStatus,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            onBack = onBack,
+                            onOpenEqualizer = onOpenEqualizer,
+                            onUpdateDsp = onUpdateDsp,
+                            onUpdateSkin = onUpdateSkin,
+                            onUpdateStudio = onUpdateStudio,
+                            onSetSkipSilence = onSetSkipSilence,
+                            onSetSmartVolume = onSetSmartVolume,
+                            onResetSection = onResetDsp,
+                            volumeBoostStatus = volumeBoostStatus,
+                            onOpenVolumeBooster = onOpenVolumeBooster
+                        )
+                        SettingsMenuId.GESTURES_HW -> SettingsMenuGesturesHwScreen(
+                            prefs = prefs,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            onBack = onBack,
+                            onOpenDrivingMode = onOpenDrivingMode,
+                            onUpdateSkin = onUpdateSkin,
+                            onUpdateStudio = onUpdateStudio,
+                            onUpdateGestures = onUpdateGestures,
+                            onSetAutoPauseOnDisconnect = onSetAutoPauseOnDisconnect,
+                            onSetAutoResumeOnReconnect = onSetAutoResumeOnReconnect,
+                            onSetShakeToSkip = onSetShakeToSkip,
+                            onSetHeadsetActions = onSetHeadsetActions,
+                            onSetDrivingMode = onSetDrivingMode,
+                            onResetSection = { onUpdateGestures { GestureMap() } }
+                        )
+                        SettingsMenuId.LYRICS_TAGS -> SettingsMenuLyricsTagsScreen(
+                            skin = prefs.skin,
+                            studio = prefs.studio,
+                            cueTrackCount = cueTrackCount,
+                            userPlaylists = userPlaylists,
+                            artworkDownloadState = artworkDownloadState,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            onBack = onBack,
+                            onUpdateSkin = onUpdateSkin,
+                            onUpdateStudio = onUpdateStudio,
+                            onStartArtworkDownload = onStartArtworkDownload,
+                            onCancelArtworkDownload = onCancelArtworkDownload,
+                            onClearArtworkCache = onClearArtworkCache,
+                            onImportCue = onImportCue,
+                            onClearCues = onClearCues,
+                            onImportPlaylist = onImportPlaylist,
+                            onExportPlaylist = onExportPlaylist,
+                            onOpenBatchTagEditor = { onOpenLibraryTools(1) },
+                            onResetSection = { }
+                        )
+                        SettingsMenuId.PERF_BACKUP -> SettingsMenuPerformanceBackupScreen(
+                            prefs = prefs,
+                            stats = stats,
+                            safFolders = safFolders,
+                            hardwareRamInfo = hardwareRamInfo,
+                            highlightId = highlightId,
+                            listState = rememberLazyListState(),
+                            loadDiagnostics = loadDiagnostics,
+                            onBack = onBack,
+                            onSetRamProfile = onSetRamProfile,
+                            onSetLightweightMode = onSetLightweightMode,
+                            onUpdateSkin = onUpdateSkin,
+                            onClearCaches = onClearCaches,
+                            onRescanLibrary = onRescanLibrary,
+                            onFullRescan = onFullRescan,
+                            onResetDsp = onResetDsp,
+                            onAddSafFolder = onAddSafFolder,
+                            onRemoveSafFolder = onRemoveSafFolder,
+                            onExportBackup = onExportBackup,
+                            onShareBackup = onShareBackup,
+                            onImportBackup = onImportBackup,
+                            onOpenWrapped = onOpenWrapped,
+                            onFactoryResetAll = resetAllDefaults,
+                            settingsHistory = settingsHistory,
+                            onUpdateStudio = onUpdateStudio,
+                            onUndoLastSettingChange = onUndoLastSettingChange,
+                            onOpenGuidedTour = { showGuidedTour = true }
+                        )
+                    }
+                }
+                }
+            }
+        }
+    } else if (showProCustomization) {
+        SettingsProCustomizationScreen(
+            studio = prefs.studio,
+            initialHighlightId = proHighlightId,
+            onUpdateStudio = onUpdateStudio,
+            onBack = { showProCustomization = false }
+        )
+    } else {
     AnimatedContent(
         targetState = activeMenu,
         transitionSpec = {
@@ -202,10 +415,25 @@ fun SettingsAndLabsScreen(
                 onSearchQueryChange = { searchQuery = it },
                 onBack = onBack,
                 onOpenWrapped = onOpenWrapped,
+                onOpenTextBanner = onOpenTextBanner,
+                onOpenProCustomization = {
+                    proHighlightId = null
+                    showProCustomization = true
+                },
+                onOpenBackupShare = {
+                    openSubpage(SettingsMenuId.PERF_BACKUP, "m8_backup_restore")
+                },
                 onSelectMenu = { openSubpage(it, null) },
                 onSelectSearchResult = { entry ->
-                    if (entry.id == "m8_stats_streak") onOpenWrapped()
-                    else openSubpage(entry.menu, entry.id)
+                    when {
+                        entry.id == "m8_stats_streak" -> onOpenWrapped()
+                        entry.id == "m6_text_banner" -> onOpenTextBanner()
+                        entry.id.startsWith("pro_") -> {
+                            proHighlightId = entry.id.removePrefix("pro_")
+                            showProCustomization = true
+                        }
+                        else -> openSubpage(entry.menu, entry.id)
+                    }
                 }
             )
 
@@ -225,10 +453,11 @@ fun SettingsAndLabsScreen(
                 onSaveSkinSlot = onSaveSkinSlot,
                 onApplySkinSlot = onApplySkinSlot,
                 onDeleteSkinSlot = onDeleteSkinSlot,
+                onSwitchLauncherIcon = onSwitchLauncherIcon,
                 onResetSection = {
                     val defaults = SkinConfig()
-                    onSetThemeMode(ThemeModeOption.CHARCOAL)
-                    onSetAccentOption(AccentOption.VIBRANT_BLUE)
+                    onSetThemeMode(ThemeModeOption.AMOLED)
+                    onSetAccentOption(AccentOption.CYAN)
                     onSetNpBgStyle(NowPlayingBgStyle.BLURRED_ART)
                     onUpdateSkin {
                         it.copy(
@@ -372,7 +601,9 @@ fun SettingsAndLabsScreen(
                 onUpdateStudio = onUpdateStudio,
                 onSetSkipSilence = onSetSkipSilence,
                 onSetSmartVolume = onSetSmartVolume,
-                onResetSection = onResetDsp
+                onResetSection = onResetDsp,
+                volumeBoostStatus = volumeBoostStatus,
+                onOpenVolumeBooster = onOpenVolumeBooster
             )
 
             SettingsMenuId.GESTURES_HW -> SettingsMenuGesturesHwScreen(
@@ -462,6 +693,7 @@ fun SettingsAndLabsScreen(
                 onAddSafFolder = onAddSafFolder,
                 onRemoveSafFolder = onRemoveSafFolder,
                 onExportBackup = onExportBackup,
+                onShareBackup = onShareBackup,
                 onImportBackup = onImportBackup,
                 onOpenWrapped = onOpenWrapped,
                 onFactoryResetAll = resetAllDefaults,
@@ -471,6 +703,7 @@ fun SettingsAndLabsScreen(
                 onOpenGuidedTour = { showGuidedTour = true }
             )
         }
+    }
     }
 
     if (showGuidedTour) {
@@ -492,6 +725,9 @@ private fun SettingsRootHub(
     onSearchQueryChange: (String) -> Unit,
     onBack: () -> Unit,
     onOpenWrapped: () -> Unit,
+    onOpenTextBanner: () -> Unit,
+    onOpenProCustomization: () -> Unit,
+    onOpenBackupShare: () -> Unit,
     onSelectMenu: (SettingsMenuId) -> Unit,
     onSelectSearchResult: (SettingsSearchEntry) -> Unit
 ) {
@@ -506,6 +742,16 @@ private fun SettingsRootHub(
         }
     }
 
+    val appearanceGroup = remember {
+        listOf(SettingsMenuId.LOOK_THEME, SettingsMenuId.NOW_PLAYING, SettingsMenuId.MINI_NAV)
+    }
+    val audioLibraryGroup = remember {
+        listOf(SettingsMenuId.LIBRARY_GRID, SettingsMenuId.AUDIO_DSP, SettingsMenuId.LYRICS_TAGS)
+    }
+    val systemGroup = remember {
+        listOf(SettingsMenuId.GESTURES_HW, SettingsMenuId.PERF_BACKUP)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -513,10 +759,11 @@ private fun SettingsRootHub(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        // Clean One UI Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
@@ -526,24 +773,19 @@ private fun SettingsRootHub(
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Settings",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    "8 One UI menus · 100 customization options",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f)
+            )
         }
 
+        // Minimal One UI Search Pill
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
-            placeholder = { Text("Search 100 settings (vinyl, DVC, font, shake…)") },
+            placeholder = { Text("Search settings") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
@@ -553,16 +795,16 @@ private fun SettingsRootHub(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(28.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp)
                 .testTag("settings_search_input")
         )
 
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding()
@@ -575,202 +817,177 @@ private fun SettingsRootHub(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "No settings matched \"$searchQuery\"",
+                                "No results for \"$searchQuery\"",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 } else {
-                    items(searchResults, key = { it.id }, contentType = { "search_result" }) { entry ->
-                        val itemInteraction = remember { MutableInteractionSource() }
+                    item(key = "search_results_group", contentType = "search_group") {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(24.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .oneUiPressScale(itemInteraction, 0.985f)
-                                .clickable(
-                                    interactionSource = itemInteraction,
-                                    indication = androidx.compose.material3.ripple(),
-                                    onClick = { onSelectSearchResult(entry) }
-                                )
-                                .testTag("settings_search_result_${entry.id}")
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(entry.menu.badgeColor),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        entry.menu.icon,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                            Column {
+                                searchResults.forEachIndexed { idx, entry ->
+                                    val itemInteraction = remember { MutableInteractionSource() }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .oneUiPressScale(itemInteraction, 0.99f)
+                                            .clickable(
+                                                interactionSource = itemInteraction,
+                                                indication = androidx.compose.material3.ripple(),
+                                                onClick = { onSelectSearchResult(entry) }
+                                            )
+                                            .padding(horizontal = 16.dp, vertical = 13.dp)
+                                            .testTag("settings_search_result_${entry.id}"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(entry.menu.badgeColor),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                entry.menu.icon,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                entry.title,
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                entry.menu.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Icon(
+                                            Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        )
+                                    }
+                                    if (idx < searchResults.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = 0.5.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                            modifier = Modifier.padding(start = 64.dp, end = 16.dp)
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        entry.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        entry.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "Menu ${entry.menu.number}: ${entry.menu.title}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LocalReadableAccent.current
-                                    )
-                                }
-                                Icon(
-                                    Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
                 }
             } else {
-                item(key = "insights_wrapped_card", contentType = "wrapped_hero") {
-                    val wrappedInteraction = remember { MutableInteractionSource() }
+                // Group 1: Display & Player
+                item(key = "group_appearance", contentType = "menu_group") {
+                    OneUiSectionHeader("Display & Player")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OneUiMenuGroupCard(
+                        menus = appearanceGroup,
+                        onSelectMenu = onSelectMenu
+                    )
+                }
+
+                // Group 2: Library & Sound
+                item(key = "group_audio", contentType = "menu_group") {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OneUiSectionHeader("Library & Sound")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OneUiMenuGroupCard(
+                        menus = audioLibraryGroup,
+                        onSelectMenu = onSelectMenu
+                    )
+                }
+
+                // Group 3: Controls & System
+                item(key = "group_system", contentType = "menu_group") {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OneUiSectionHeader("Controls & System")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OneUiMenuGroupCard(
+                        menus = systemGroup,
+                        onSelectMenu = onSelectMenu
+                    )
+                }
+
+                // Group 4: Tools (Wrapped & Text Banner)
+                item(key = "group_tools", contentType = "menu_group") {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OneUiSectionHeader("Tools")
+                    Spacer(modifier = Modifier.height(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        tonalElevation = 2.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .oneUiPressScale(wrappedInteraction, 0.98f)
-                            .clickable(
-                                interactionSource = wrappedInteraction,
-                                indication = androidx.compose.material3.ripple(),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column {
+                            OneUiQuickToolRow(
+                                icon = Icons.Rounded.AutoAwesome,
+                                iconBg = MaterialTheme.colorScheme.primary,
+                                iconTint = MaterialTheme.colorScheme.onPrimary,
+                                title = "Listening Stats",
+                                subtitle = "Monthly & yearly recap",
+                                testTag = "settings_insights_wrapped_card",
                                 onClick = onOpenWrapped
                             )
-                            .testTag("settings_insights_wrapped_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Listening Stats & Wrapped",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "Offline monthly & yearly recap, Story Mode, streaks & share cards",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.padding(start = 66.dp, end = 16.dp)
                             )
-                        }
-                    }
-                }
-                items(SettingsMenuId.entries, key = { it.name }, contentType = { "menu_card" }) { menu ->
-                    val cardInteraction = remember { MutableInteractionSource() }
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .oneUiPressScale(cardInteraction, 0.98f)
-                            .clickable(
-                                interactionSource = cardInteraction,
-                                indication = androidx.compose.material3.ripple(),
-                                onClick = { onSelectMenu(menu) }
+                            OneUiQuickToolRow(
+                                icon = Icons.Rounded.Campaign,
+                                iconBg = com.example.ui.theme.AccentCyan,
+                                iconTint = Color.Black,
+                                title = "Text Banner",
+                                subtitle = "Full-screen glowing marquee",
+                                testTag = "settings_text_banner_quick_tile",
+                                onClick = onOpenTextBanner
                             )
-                            .testTag("settings_menu_card_${menu.number}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(menu.badgeColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = menu.icon,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = menu.title,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.primaryContainer
-                                    ) {
-                                        Text(
-                                            text = "${menu.featureCount}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = menu.summary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                            )
+                            OneUiQuickToolRow(
+                                icon = Icons.Rounded.Tune,
+                                iconBg = Color(0xFF06B6D4),
+                                iconTint = Color.White,
+                                title = "More Customization",
+                                subtitle = "Audio, visuals, gestures & privacy",
+                                testTag = "settings_pro_customization_row",
+                                onClick = onOpenProCustomization
+                            )
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                            )
+                            OneUiQuickToolRow(
+                                icon = Icons.Rounded.Upload,
+                                iconBg = Color(0xFF6366F1),
+                                iconTint = Color.White,
+                                title = "Backup & Share Settings",
+                                subtitle = "Export, transfer or restore (.json)",
+                                testTag = "settings_backup_share_quick_tile",
+                                onClick = onOpenBackupShare
                             )
                         }
                     }
@@ -780,6 +997,143 @@ private fun SettingsRootHub(
         }
     }
 }
+
+@Composable
+private fun OneUiMenuGroupCard(
+    menus: List<SettingsMenuId>,
+    onSelectMenu: (SettingsMenuId) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            menus.forEachIndexed { idx, menu ->
+                val interaction = remember { MutableInteractionSource() }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .oneUiPressScale(interaction, 0.99f)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = { onSelectMenu(menu) }
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("settings_menu_card_${menu.number}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(menu.badgeColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = menu.icon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = menu.title,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = menu.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    )
+                }
+                if (idx < menus.lastIndex) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OneUiQuickToolRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .oneUiPressScale(interaction, 0.99f)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(iconBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        )
+    }
+}
+
 
 @Composable
 private fun HeadsetActionRow(

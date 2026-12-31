@@ -553,7 +553,8 @@ fun AlbumsTabContent(
     onOpenAlbum: (AlbumGroup) -> Unit
 ) {
     val skin = com.example.ui.theme.LocalSkinConfig.current
-    val columns = skin.gridColumns.coerceIn(2, 4)
+    val adaptive = com.example.ui.components.LocalAdaptiveLayoutInfo.current
+    val columns = maxOf(skin.gridColumns, adaptive.recommendedGridColumns).coerceIn(2, 5)
     val artCorner = (skin.cornerRadiusDp * 0.8f).coerceIn(6f, 24f).dp
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()

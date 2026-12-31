@@ -81,7 +81,8 @@ internal fun SettingsMenuPerformanceBackupScreen(
     onResetDsp: () -> Unit,
     onAddSafFolder: (Uri) -> Unit,
     onRemoveSafFolder: (String) -> Unit,
-    onExportBackup: (Uri) -> Unit,
+    onExportBackup: (Uri, Boolean) -> Unit,
+    onShareBackup: (Boolean) -> Unit = {},
     onImportBackup: (Uri) -> Unit,
     onOpenWrapped: () -> Unit,
     onFactoryResetAll: () -> Unit,
@@ -92,6 +93,7 @@ internal fun SettingsMenuPerformanceBackupScreen(
 ) {
     val context = LocalContext.current
     var showFactoryReset by remember { mutableStateOf(false) }
+    var exportSettingsOnly by remember { mutableStateOf(true) }
 
     val safLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -108,7 +110,7 @@ internal fun SettingsMenuPerformanceBackupScreen(
     }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri -> uri?.let(onExportBackup) }
+    ) { uri -> uri?.let { onExportBackup(it, exportSettingsOnly) } }
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(onImportBackup) }
@@ -271,23 +273,45 @@ internal fun SettingsMenuPerformanceBackupScreen(
         }
 
         item(key = "m8_backup_restore") {
-            OneUiSectionHeader("Backup & Restore")
+            OneUiSectionHeader("Export, Share & Restore")
             Spacer(modifier = Modifier.height(4.dp))
             OneUiHighlightCard(highlighted = highlightId == "m8_backup_restore") {
+                OneUiChipSelectorRow(
+                    label = "Backup Scope",
+                    options = listOf("Settings Only", "Everything"),
+                    selectedIndex = if (exportSettingsOnly) 0 else 1,
+                    onSelect = { idx -> exportSettingsOnly = (idx == 0) }
+                )
                 Text(
-                    "Export or restore all playlists, favorites, EQ presets, auto-EQ rules, SAF folders, skins, gestures, and DSP preferences.",
+                    if (exportSettingsOnly) {
+                        "Theme, icons, layout, landscape, audio/EQ, gestures, smart rules & all 100 custom options."
+                    } else {
+                        "All settings plus playlists, favorites, history, ratings, bookmarks, tags, alarms & folders."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Button(
+                    onClick = { onShareBackup(exportSettingsOnly) },
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("share_backup_button")
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (exportSettingsOnly) "Share Settings (.json)" else "Share Full Backup (.json)")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = { exportLauncher.launch("dark_player_full_backup.json") },
+                        onClick = {
+                            val defaultName = if (exportSettingsOnly) "dark_player_settings.json" else "dark_player_full_backup.json"
+                            exportLauncher.launch(defaultName)
+                        },
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier.weight(1f).testTag("export_backup_button")
                     ) {
                         Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Export")
+                        Text("Save File")
                     }
                     OutlinedButton(
                         onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -298,23 +322,6 @@ internal fun SettingsMenuPerformanceBackupScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Restore")
                     }
-                }
-                OutlinedButton(
-                    onClick = {
-                        val shareJson = """{"app":"DARK-PLAYER","theme":"${prefs.themeMode.name}","accent":"${prefs.accentOption.name}","deck":"${prefs.studio.physicalDeckSkin.name}","crossfeed":${prefs.dsp.crossfeedAmount},"tubeWarmth":${prefs.dsp.tubeWarmth}}"""
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "DARK-PLAYER Preset Config")
-                            putExtra(Intent.EXTRA_TEXT, shareJson)
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share Config Snapshot"))
-                    },
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share Theme & DSP Config JSON")
                 }
             }
         }

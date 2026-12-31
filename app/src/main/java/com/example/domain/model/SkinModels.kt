@@ -184,9 +184,9 @@ enum class SeekbarStyle(val label: String) {
 }
 
 enum class IconStyleOption(val label: String) {
-    CLASSIC_ONE_UI("Classic One UI"),
+    CLASSIC_ONE_UI("One UI Rounded"),
     MINIMAL_OUTLINE("Minimal Outline"),
-    BOLD_SOLID("Bold Solid")
+    BOLD_SOLID("Cyan Accent Filled")
 }
 
 enum class ListDensityOption(val label: String, val verticalPaddingDp: Int, val artSizeDp: Int) {

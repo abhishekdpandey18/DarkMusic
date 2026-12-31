@@ -91,6 +91,9 @@ interface DarkPlayerDao {
     @Query("SELECT query FROM search_history ORDER BY searchedAt DESC LIMIT 12")
     fun observeSearchHistory(): Flow<List<String>>
 
+    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC")
+    suspend fun getAllSearchHistory(): List<SearchHistoryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSearchHistory(entity: SearchHistoryEntity)
 
@@ -103,6 +106,9 @@ interface DarkPlayerDao {
     // Track Metadata Overrides
     @Query("SELECT * FROM track_overrides")
     fun observeTrackOverrides(): Flow<List<TrackOverrideEntity>>
+
+    @Query("SELECT * FROM track_overrides")
+    suspend fun getAllTrackOverrides(): List<TrackOverrideEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTrackOverride(entity: TrackOverrideEntity)
@@ -236,6 +242,9 @@ interface DarkPlayerDao {
     @Query("SELECT * FROM track_bookmarks WHERE trackId = :trackId ORDER BY positionMs ASC")
     fun observeBookmarksForTrack(trackId: Long): Flow<List<TrackBookmarkEntity>>
 
+    @Query("SELECT * FROM track_bookmarks ORDER BY trackId ASC, positionMs ASC")
+    suspend fun getAllBookmarks(): List<TrackBookmarkEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBookmark(entity: TrackBookmarkEntity): Long
 
@@ -245,11 +254,17 @@ interface DarkPlayerDao {
     @Query("SELECT * FROM track_ratings")
     fun observeAllRatings(): Flow<List<TrackRatingEntity>>
 
+    @Query("SELECT * FROM track_ratings")
+    suspend fun getAllRatings(): List<TrackRatingEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRating(entity: TrackRatingEntity)
 
     @Query("SELECT * FROM trash_bin ORDER BY deletedAt DESC")
     fun observeTrashBin(): Flow<List<TrashBinEntity>>
+
+    @Query("SELECT * FROM trash_bin ORDER BY deletedAt DESC")
+    suspend fun getAllTrashBin(): List<TrashBinEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTrashEntry(entity: TrashBinEntity)
@@ -263,11 +278,17 @@ interface DarkPlayerDao {
     @Query("SELECT * FROM focus_sessions ORDER BY completedAt DESC LIMIT 30")
     fun observeFocusSessions(): Flow<List<FocusSessionEntity>>
 
+    @Query("SELECT * FROM focus_sessions ORDER BY completedAt DESC")
+    suspend fun getAllFocusSessions(): List<FocusSessionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFocusSession(entity: FocusSessionEntity)
 
     @Query("SELECT * FROM music_alarms ORDER BY hour ASC, minute ASC")
     fun observeMusicAlarms(): Flow<List<MusicAlarmEntity>>
+
+    @Query("SELECT * FROM music_alarms ORDER BY hour ASC, minute ASC")
+    suspend fun getAllMusicAlarms(): List<MusicAlarmEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMusicAlarm(entity: MusicAlarmEntity): Long

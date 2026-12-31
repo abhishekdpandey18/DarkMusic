@@ -192,6 +192,7 @@ enum class ThemeModeOption(val label: String) {
 }
 
 enum class AccentOption(val label: String) {
+    CYAN("One UI Cyan"),
     VIBRANT_BLUE("Samsung Blue"),
     PURPLE("Electric Purple"),
     EMERALD("Emerald"),
@@ -231,9 +232,9 @@ data class ListeningStats(
 
 @Immutable
 data class AppPreferences(
-    // Confirmed defaults: One UI Charcoal + Vibrant Blue, Tracks startup tab
-    val themeMode: ThemeModeOption = ThemeModeOption.CHARCOAL,
-    val accentOption: AccentOption = AccentOption.VIBRANT_BLUE,
+    // Strict default: Samsung One UI Dark (#000000 / #1C1C1E) + Cyan (#00E5FF)
+    val themeMode: ThemeModeOption = ThemeModeOption.AMOLED,
+    val accentOption: AccentOption = AccentOption.CYAN,
     val nowPlayingBgStyle: NowPlayingBgStyle = NowPlayingBgStyle.BLURRED_ART,
     val tabOrder: List<LibraryTab> = LibraryTab.DEFAULT_ORDER,
     val trackSortOption: TrackSortOption = TrackSortOption.DATE_ADDED,

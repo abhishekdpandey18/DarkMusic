@@ -71,8 +71,8 @@ private fun scaledTypography(scale: Float, fontFamily: AppFontFamily): Typograph
 
 @Composable
 fun DarkPlayerTheme(
-    themeMode: ThemeModeOption = ThemeModeOption.CHARCOAL,
-    accentOption: AccentOption = AccentOption.VIBRANT_BLUE,
+    themeMode: ThemeModeOption = ThemeModeOption.AMOLED,
+    accentOption: AccentOption = AccentOption.CYAN,
     skinConfig: SkinConfig = SkinConfig(),
     dynamicAlbumAccent: Color? = null,
     colorBlindPalette: ColorBlindPalette = ColorBlindPalette.OFF,
@@ -93,6 +93,7 @@ fun DarkPlayerTheme(
 
     val customHexColor = parseHexColorOrNull(skinConfig.customAccentHex)
     val chosenAccent = customHexColor ?: when (accentOption) {
+        AccentOption.CYAN -> AccentCyan
         AccentOption.VIBRANT_BLUE -> AccentVibrantBlue
         AccentOption.PURPLE -> AccentElectricPurple
         AccentOption.EMERALD -> AccentEmerald

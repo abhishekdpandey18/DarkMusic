@@ -58,6 +58,7 @@ class DarkPlayerMediaService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
     private var mediaSession: MediaSession? = null
+    private lateinit var notificationPlayerManager: NotificationPlayerManager
 
     private var latestPrefs: AppPreferences = AppPreferences()
     private var latestFavoriteIds: Set<Long> = emptySet()
@@ -128,6 +129,10 @@ class DarkPlayerMediaService : MediaSessionService() {
     }
 
     private val playerListener = object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            applyVolumeBooster(audioSessionId)
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val app = application as DarkPlayerApplication
             app.playSessionTracker.onPlayingChanged(
@@ -259,6 +264,14 @@ class DarkPlayerMediaService : MediaSessionService() {
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
 
+        notificationPlayerManager = NotificationPlayerManager(
+            context = this,
+            prefsProvider = { latestPrefs },
+            favoritesProvider = { latestFavoriteIds },
+            boostActiveProvider = { app.volumeBoosterEngine.status.value.active }
+        )
+        setMediaNotificationProvider(notificationPlayerManager)
+
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
             0,
@@ -368,8 +381,10 @@ class DarkPlayerMediaService : MediaSessionService() {
                     !prefs.lightweightMode
                 dspProcessor.setVisualizerActive(allowViz)
                 dspProcessor.setBeatPulseActive(!prefs.dsp.pureDirectBypass && prefs.studio.beatPulseHapticsEnabled)
+                applyVolumeBooster(player.audioSessionId)
                 refreshReplayGain()
                 updateSessionCustomLayout()
+                refreshNotificationSafely()
                 syncWidgetState()
             }
         }
@@ -387,6 +402,7 @@ class DarkPlayerMediaService : MediaSessionService() {
             app.musicRepository.favoriteIds.collect { favs ->
                 latestFavoriteIds = favs
                 updateSessionCustomLayout()
+                refreshNotificationSafely()
             }
         }
 
@@ -419,6 +435,7 @@ class DarkPlayerMediaService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val app = application as DarkPlayerApplication
         when (intent?.action) {
             ACTION_WIDGET_PLAY_PAUSE -> {
                 if (player.isPlaying) player.pause()
@@ -426,8 +443,56 @@ class DarkPlayerMediaService : MediaSessionService() {
             }
             ACTION_WIDGET_NEXT -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
             ACTION_WIDGET_PREV -> player.seekToPreviousMediaItem()
+            ACTION_NOTIF_SHUFFLE -> {
+                player.shuffleModeEnabled = !player.shuffleModeEnabled
+                refreshNotificationSafely()
+            }
+            ACTION_NOTIF_FAVORITE -> {
+                val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
+                if (trackId != null) {
+                    serviceScope.launch {
+                        val favs = app.musicRepository.favoriteIds.first()
+                        app.musicRepository.toggleFavorite(trackId, trackId in favs)
+                        refreshNotificationSafely()
+                    }
+                }
+            }
+            ACTION_NOTIF_BOOST -> {
+                serviceScope.launch {
+                    app.preferencesRepository.updateStudio { cur ->
+                        val nextEnabled = !cur.volumeBoostEnabled
+                        cur.copy(
+                            volumeBoostEnabled = nextEnabled,
+                            volumeBoostPercent = if (nextEnabled && cur.volumeBoostPercent <= 100) 180 else cur.volumeBoostPercent
+                        )
+                    }
+                }
+            }
+            ACTION_NOTIF_CLOSE -> {
+                player.pause()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun applyVolumeBooster(sessionId: Int) {
+        val app = application as? DarkPlayerApplication ?: return
+        val studio = latestPrefs.studio
+        app.volumeBoosterEngine.apply(
+            playerSessionId = sessionId,
+            enabled = studio.volumeBoostEnabled,
+            boostPercent = studio.volumeBoostPercent,
+            globalMode = studio.volumeBoostGlobalMode,
+            softKneeLimiter = studio.volumeBoostSoftKneeLimiter,
+            pureDirectBypass = latestPrefs.dsp.pureDirectBypass
+        )
+    }
+
+    private fun refreshNotificationSafely() {
+        val session = mediaSession ?: return
+        runCatching { onUpdateNotification(session, false) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -618,6 +683,7 @@ class DarkPlayerMediaService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        (application as? DarkPlayerApplication)?.volumeBoosterEngine?.release()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -629,6 +695,10 @@ class DarkPlayerMediaService : MediaSessionService() {
         const val ACTION_WIDGET_PLAY_PAUSE = "com.aistudio.darkplayer.vxkmtp.WIDGET_PLAY_PAUSE"
         const val ACTION_WIDGET_NEXT = "com.aistudio.darkplayer.vxkmtp.WIDGET_NEXT"
         const val ACTION_WIDGET_PREV = "com.aistudio.darkplayer.vxkmtp.WIDGET_PREV"
+        const val ACTION_NOTIF_SHUFFLE = "com.aistudio.darkplayer.vxkmtp.NOTIF_SHUFFLE"
+        const val ACTION_NOTIF_FAVORITE = "com.aistudio.darkplayer.vxkmtp.NOTIF_FAVORITE"
+        const val ACTION_NOTIF_BOOST = "com.aistudio.darkplayer.vxkmtp.NOTIF_BOOST"
+        const val ACTION_NOTIF_CLOSE = "com.aistudio.darkplayer.vxkmtp.NOTIF_CLOSE"
         const val EXTRA_DURATION_MS = "extra_duration_ms"
         const val EXTRA_END_OF_TRACK = "extra_end_of_track"
         const val EXTRA_REPLAY_GAIN_DB = "extra_replay_gain_db"

@@ -60,7 +60,19 @@ internal fun SettingsMenuNowPlayingScreen(
     onResetSection: () -> Unit
 ) {
     val skin = prefs.skin
-    val keys = listOf("preview", "m2_layout_preset", "m2_vinyl", "m2_waveform", "m2_play_button", "m2_meta_badges", "m2_legacy", "m2_keep_screen")
+    val keys = listOf(
+        "preview",
+        "m2_layout_preset",
+        "m2_vinyl",
+        "m2_waveform",
+        "m2_play_button",
+        "m2_meta_badges",
+        "m2_legacy",
+        "m2_orientation_split",
+        "m2_landscape_studio",
+        "m2_keep_screen",
+        "m2_decks_physics"
+    )
     LaunchedEffect(highlightId) {
         val mapped = when (highlightId) {
             "m2_art_style", "m2_art_transition", "m2_seekbar_style", "m2_action_buttons",
@@ -100,19 +112,18 @@ internal fun SettingsMenuNowPlayingScreen(
         item(key = "m2_vinyl") {
             OneUiHighlightCard(highlighted = highlightId in listOf("m2_vinyl", "m2_art_glow")) {
                 OneUiChipSelectorRow(
-                    label = "Vinyl Spin Speed",
+                    label = "Vinyl Speed",
                     options = VinylRpm.entries.map { it.label },
                     selectedIndex = VinylRpm.entries.indexOf(skin.vinylRpm),
                     onSelect = { i -> onUpdateSkin { it.copy(vinylRpm = VinylRpm.entries[i]) } }
                 )
                 OneUiToggleRow(
-                    title = "Vinyl Smooth Pause Deceleration",
-                    subtitle = "Gradually slows the turntable instead of stopping abruptly",
+                    title = "Smooth pause deceleration",
                     checked = skin.vinylPauseDeceleration,
                     onCheckedChange = { v -> onUpdateSkin { it.copy(vinylPauseDeceleration = v) } }
                 )
                 OneUiSliderRow(
-                    label = "Album Art Shadow Glow",
+                    label = "Art shadow glow",
                     valueText = "${(skin.artShadowGlow * 100).toInt()}%",
                     value = skin.artShadowGlow,
                     range = 0f..1f,
@@ -122,32 +133,31 @@ internal fun SettingsMenuNowPlayingScreen(
         }
 
         item(key = "m2_waveform") {
-            OneUiSectionHeader("Seekbar & Waveform")
+            OneUiSectionHeader("Seekbar & Controls")
             Spacer(modifier = Modifier.height(4.dp))
             OneUiHighlightCard(highlighted = highlightId in listOf("m2_waveform", "m2_seekbar_thumb")) {
                 OneUiChipSelectorRow(
-                    label = "Seekbar Thumb Style",
+                    label = "Thumb Style",
                     options = SeekbarThumbStyle.entries.map { it.label },
                     selectedIndex = SeekbarThumbStyle.entries.indexOf(skin.seekbarThumbStyle),
                     onSelect = { i -> onUpdateSkin { it.copy(seekbarThumbStyle = SeekbarThumbStyle.entries[i]) } }
                 )
                 OneUiSliderRow(
-                    label = "Waveform Detail (Bars)",
+                    label = "Waveform bars",
                     valueText = "${skin.waveformDetail}",
                     value = skin.waveformDetail.toFloat(),
                     range = 24f..96f,
                     onValueChange = { v -> onUpdateSkin { it.copy(waveformDetail = v.toInt()) } }
                 )
                 OneUiSliderRow(
-                    label = "Waveform Smoothing",
+                    label = "Smoothing",
                     valueText = "${(skin.waveformSmoothing * 100).toInt()}%",
                     value = skin.waveformSmoothing,
                     range = 0f..1f,
                     onValueChange = { v -> onUpdateSkin { it.copy(waveformSmoothing = v) } }
                 )
                 OneUiToggleRow(
-                    title = "Accent Played Waveform",
-                    subtitle = "Highlight elapsed audio bars with the active theme accent",
+                    title = "Accent played bars",
                     checked = skin.waveformPlayedAccent,
                     onCheckedChange = { v -> onUpdateSkin { it.copy(waveformPlayedAccent = v) } }
                 )
@@ -155,17 +165,15 @@ internal fun SettingsMenuNowPlayingScreen(
         }
 
         item(key = "m2_play_button") {
-            OneUiSectionHeader("Controls")
-            Spacer(modifier = Modifier.height(4.dp))
             OneUiHighlightCard(highlighted = highlightId == "m2_play_button") {
                 OneUiChipSelectorRow(
-                    label = "Play/Pause Button Shape",
+                    label = "Play Button Shape",
                     options = PlayButtonShape.entries.map { it.label },
                     selectedIndex = PlayButtonShape.entries.indexOf(skin.playButtonShape),
                     onSelect = { i -> onUpdateSkin { it.copy(playButtonShape = PlayButtonShape.entries[i]) } }
                 )
                 OneUiSliderRow(
-                    label = "Play/Pause Button Scale",
+                    label = "Button size",
                     valueText = "${(skin.playButtonScale * 100).toInt()}%",
                     value = skin.playButtonScale,
                     range = 0.8f..1.3f,
@@ -178,11 +186,11 @@ internal fun SettingsMenuNowPlayingScreen(
             OneUiSectionHeader("Badges & Title")
             Spacer(modifier = Modifier.height(4.dp))
             OneUiHighlightCard(highlighted = highlightId in listOf("m2_meta_badges", "m2_marquee")) {
-                OneUiToggleRow("Show Sample Rate Badge", "Display 44.1 / 48 / 96 kHz pill", skin.showSampleRateBadge) { v -> onUpdateSkin { it.copy(showSampleRateBadge = v) } }
-                OneUiToggleRow("Show Bit Depth Badge", "Display 16-bit / 24-bit indicator", skin.showBitDepthBadge) { v -> onUpdateSkin { it.copy(showBitDepthBadge = v) } }
-                OneUiToggleRow("Show Track Number Badge", "Display #01 album track index", skin.showTrackNumberBadge) { v -> onUpdateSkin { it.copy(showTrackNumberBadge = v) } }
+                OneUiToggleRow("Sample rate badge", checked = skin.showSampleRateBadge) { v -> onUpdateSkin { it.copy(showSampleRateBadge = v) } }
+                OneUiToggleRow("Bit depth badge", checked = skin.showBitDepthBadge) { v -> onUpdateSkin { it.copy(showBitDepthBadge = v) } }
+                OneUiToggleRow("Track number", checked = skin.showTrackNumberBadge) { v -> onUpdateSkin { it.copy(showTrackNumberBadge = v) } }
                 OneUiChipSelectorRow(
-                    label = "Title Marquee Behavior",
+                    label = "Title marquee",
                     options = TitleMarqueeMode.entries.map { it.label },
                     selectedIndex = TitleMarqueeMode.entries.indexOf(skin.titleMarqueeMode),
                     onSelect = { i -> onUpdateSkin { it.copy(titleMarqueeMode = TitleMarqueeMode.entries[i]) } }
@@ -198,10 +206,29 @@ internal fun SettingsMenuNowPlayingScreen(
             )
         }
 
+        item(key = "m2_orientation_split") {
+            OneUiSectionHeader("Landscape & Rotation")
+            Spacer(modifier = Modifier.height(4.dp))
+            OrientationAndLandscapeCard(
+                studio = prefs.studio,
+                onUpdateStudio = onUpdateStudio
+            )
+        }
+
+        item(key = "m2_landscape_studio") {
+            LandscapeSplitStudioCard(
+                studio = prefs.studio,
+                highlighted = highlightId == "m2_landscape_studio",
+                onUpdateStudio = onUpdateStudio
+            )
+        }
+
         item(key = "m2_keep_screen") {
+            OneUiSectionHeader("Display & Extras")
+            Spacer(modifier = Modifier.height(4.dp))
             OneUiHighlightCard(highlighted = highlightId == "m2_keep_screen") {
                 OneUiChipSelectorRow(
-                    label = "Keep Screen On (Now Playing)",
+                    label = "Keep screen on",
                     options = KeepScreenOnMode.entries.map { it.label },
                     selectedIndex = KeepScreenOnMode.entries.indexOf(skin.keepScreenOnMode),
                     onSelect = { i -> onUpdateSkin { it.copy(keepScreenOnMode = KeepScreenOnMode.entries[i]) } }
@@ -210,29 +237,27 @@ internal fun SettingsMenuNowPlayingScreen(
         }
 
         item(key = "m2_decks_physics") {
-            OneUiSectionHeader("Physical Deck Skins, Haptics & Stand Mode")
-            Spacer(modifier = Modifier.height(4.dp))
             OneUiHighlightCard(highlighted = highlightId == "m2_decks_physics") {
                 OneUiChipSelectorRow(
-                    label = "Physical Deck Skin",
+                    label = "Deck skin",
                     options = PhysicalDeckSkin.entries.map { it.label },
                     selectedIndex = PhysicalDeckSkin.entries.indexOf(prefs.studio.physicalDeckSkin),
                     onSelect = { i -> onUpdateStudio { it.copy(physicalDeckSkin = PhysicalDeckSkin.entries[i]) } }
                 )
-                OneUiToggleRow("3D Parallax Card Tilt", "Subtle gyroscope tilt on Now Playing artwork", prefs.studio.parallaxTiltEnabled) { v -> onUpdateStudio { it.copy(parallaxTiltEnabled = v) } }
-                OneUiToggleRow("Interactive Lyric-Card Flip", "Flip artwork to inspect sleeve liner notes", prefs.studio.lyricCardFlipEnabled) { v -> onUpdateStudio { it.copy(lyricCardFlipEnabled = v) } }
-                OneUiToggleRow("Micro-Haptic Scrubber Ticks", "Crisp feedback ticks while scrubbing & jumping lyrics", prefs.studio.microHapticScrubberEnabled) { v -> onUpdateStudio { it.copy(microHapticScrubberEnabled = v) } }
-                OneUiToggleRow("Beat-Synced Pulse Haptics", "Ultra-light haptic thump on sub-80 Hz bass peaks", prefs.studio.beatPulseHapticsEnabled) { v -> onUpdateStudio { it.copy(beatPulseHapticsEnabled = v) } }
-                OneUiToggleRow("Rotary Knob Detent Snap", "Haptic click when EQ knobs cross 0 dB / center", prefs.studio.rotaryDetentSnapEnabled) { v -> onUpdateStudio { it.copy(rotaryDetentSnapEnabled = v) } }
-                OneUiToggleRow("Edge-Pull Quick Scrub", "Slide screen edge for precision 1s/mm scrubbing", prefs.studio.edgePullQuickScrubEnabled) { v -> onUpdateStudio { it.copy(edgePullQuickScrubEnabled = v) } }
-                OneUiToggleRow("Pocket-Guard Touch Shield", "Proximity sensor lock preventing pocket skips", prefs.studio.pocketGuardShieldEnabled) { v -> onUpdateStudio { it.copy(pocketGuardShieldEnabled = v) } }
-                OneUiToggleRow("Camera-Cutout Visualizer Ring", "Subtle glowing progress ring near front camera", prefs.studio.cameraCutoutRingEnabled) { v -> onUpdateStudio { it.copy(cameraCutoutRingEnabled = v) } }
+                OneUiToggleRow("3D parallax tilt", checked = prefs.studio.parallaxTiltEnabled) { v -> onUpdateStudio { it.copy(parallaxTiltEnabled = v) } }
+                OneUiToggleRow("Lyric-card flip", checked = prefs.studio.lyricCardFlipEnabled) { v -> onUpdateStudio { it.copy(lyricCardFlipEnabled = v) } }
+                OneUiToggleRow("Scrubber haptics", checked = prefs.studio.microHapticScrubberEnabled) { v -> onUpdateStudio { it.copy(microHapticScrubberEnabled = v) } }
+                OneUiToggleRow("Beat pulse haptics", checked = prefs.studio.beatPulseHapticsEnabled) { v -> onUpdateStudio { it.copy(beatPulseHapticsEnabled = v) } }
+                OneUiToggleRow("Knob detent snap", checked = prefs.studio.rotaryDetentSnapEnabled) { v -> onUpdateStudio { it.copy(rotaryDetentSnapEnabled = v) } }
+                OneUiToggleRow("Edge-pull scrub", checked = prefs.studio.edgePullQuickScrubEnabled) { v -> onUpdateStudio { it.copy(edgePullQuickScrubEnabled = v) } }
+                OneUiToggleRow("Pocket-guard shield", checked = prefs.studio.pocketGuardShieldEnabled) { v -> onUpdateStudio { it.copy(pocketGuardShieldEnabled = v) } }
+                OneUiToggleRow("Camera-cutout ring", checked = prefs.studio.cameraCutoutRingEnabled) { v -> onUpdateStudio { it.copy(cameraCutoutRingEnabled = v) } }
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedButton(
                     onClick = onOpenStandMode,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Launch Ambient Desk Clock Stand Mode")
+                    Text("Desk Clock Stand Mode")
                 }
             }
         }

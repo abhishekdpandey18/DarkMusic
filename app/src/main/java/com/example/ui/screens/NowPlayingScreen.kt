@@ -119,6 +119,7 @@ import com.example.domain.model.AlbumArtStyle
 import com.example.domain.model.AppPreferences
 import com.example.domain.model.ArtTransitionStyle
 import com.example.domain.model.BgImageScope
+import com.example.domain.model.CoverDoubleTapAction
 import com.example.domain.model.GestureAction
 import com.example.domain.model.IconStyleOption
 import com.example.domain.model.LyricLine
@@ -126,6 +127,7 @@ import com.example.domain.model.LyricsAlignment
 import com.example.domain.model.NowPlayingActionButton
 import com.example.domain.model.NowPlayingBgStyle
 import com.example.domain.model.RepeatModeOption
+import com.example.domain.model.RotationTransitionStyle
 import com.example.domain.model.SeekbarStyle
 import com.example.domain.model.TextColorMode
 import com.example.domain.model.VisualizerMode
@@ -177,7 +179,10 @@ fun NowPlayingScreen(
     onChangeArtStyle: (AlbumArtStyle) -> Unit,
     onChangeLyricsOffset: (Int) -> Unit,
     onExecuteGesture: (GestureAction) -> Unit,
-    beatPulseSeq: StateFlow<Long>? = null
+    beatPulseSeq: StateFlow<Long>? = null,
+    onOpenVolumeBooster: () -> Unit = {},
+    onSelectQueueIndex: (Int) -> Unit = {},
+    onOpenFullScreenLyrics: () -> Unit = {}
 ) {
     var npBackProgress by remember { mutableFloatStateOf(0f) }
     var npBackEdge by remember { mutableStateOf(0) }
@@ -279,6 +284,22 @@ fun NowPlayingScreen(
                 GestureAction.TOGGLE_LYRICS -> showLyrics = !showLyrics
                 GestureAction.COLLAPSE_PLAYER -> onBack()
                 else -> onExecuteGesture(action)
+            }
+        }
+    }
+
+    val handleCoverDoubleTap: (CoverDoubleTapAction) -> Unit = { action ->
+        if (!pocketBlocked) {
+            val stepMs = studio.doubleTapSeekSeconds.coerceIn(5, 30) * 1000L
+            when (action) {
+                CoverDoubleTapAction.SEEK_BACKWARD -> onSeek((positionMsFlow.value - stepMs).coerceAtLeast(0L))
+                CoverDoubleTapAction.SEEK_FORWARD -> onSeek((positionMsFlow.value + stepMs).coerceAtMost(playback.durationMs.coerceAtLeast(0L)))
+                CoverDoubleTapAction.PLAY_PAUSE -> onPlayPause()
+                CoverDoubleTapAction.PREV_TRACK -> onPrevious()
+                CoverDoubleTapAction.NEXT_TRACK -> onNext()
+                CoverDoubleTapAction.TOGGLE_FAVORITE -> onToggleFavorite()
+                CoverDoubleTapAction.TOGGLE_LYRICS -> showLyrics = !showLyrics
+                CoverDoubleTapAction.NONE -> Unit
             }
         }
     }
@@ -484,13 +505,160 @@ fun NowPlayingScreen(
             }
         }
 
+        val isLandscape = LocalAdaptiveLayoutInfo.current.isLandscape
+        AnimatedContent(
+            targetState = isLandscape,
+            transitionSpec = {
+                when (studio.rotationTransitionStyle) {
+                    RotationTransitionStyle.MORPH_SLIDE ->
+                        (fadeIn(tween(300)) + slideInHorizontally(tween(320)) { if (targetState) it / 8 else -it / 8 }) togetherWith
+                            (fadeOut(tween(220)) + slideOutHorizontally(tween(260)) { if (targetState) -it / 8 else it / 8 })
+                    RotationTransitionStyle.CROSSFADE -> fadeIn(tween(280)) togetherWith fadeOut(tween(220))
+                    RotationTransitionStyle.ELASTIC_SCALE ->
+                        (fadeIn(tween(280)) + scaleIn(OneUiSprings.Sheet, initialScale = 0.90f)) togetherWith
+                            (fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 1.06f))
+                    RotationTransitionStyle.INSTANT -> fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "npOrientationTransition"
+        ) { landscape ->
+            if (landscape) {
+                NowPlayingLandscapePane(
+                    track = track,
+                    playback = playback,
+                    positionMsFlow = positionMsFlow,
+                    prefs = prefs,
+                    animatedVibrant = animatedVibrant,
+                    npPrimaryText = npPrimaryText,
+                    npSecondaryText = npSecondaryText,
+                    npReadableAccent = npReadableAccent,
+                    boostPillColor = boostPillColor,
+                    hasRichBackdrop = hasRichBackdrop,
+                    textShadow = textShadow,
+                    artworkContent = { mod ->
+                        val coverFadeMs = if (allowAmbient) 250 else 0
+                        if (studio.physicalDeckSkin != PhysicalDeckSkin.NONE) {
+                            PhysicalDeckArtworkLive(
+                                positionMsFlow = positionMsFlow,
+                                durationMs = playback.durationMs,
+                                skin = studio.physicalDeckSkin,
+                                artUri = track.albumArtUri,
+                                title = track.title,
+                                artist = track.artist,
+                                modifier = mod
+                            )
+                        } else if (skin.albumArtStyle == AlbumArtStyle.CIRCULAR_VINYL) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = mod
+                                    .graphicsLayer { rotationZ = vinylAngle }
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF0A0A0D))
+                                    .border(8.dp, Color(0xFF1F2128), CircleShape)
+                            ) {
+                                AlbumArtImage(
+                                    artUri = track.albumArtUri,
+                                    contentDescription = track.album,
+                                    cornerRadius = 180.dp,
+                                    targetSizePx = 560,
+                                    preferRgb565 = largeArtRgb565,
+                                    modifier = Modifier.fillMaxSize(0.78f).clip(CircleShape)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.background)
+                                        .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                )
+                            }
+                        } else {
+                            AlbumArtImage(
+                                artUri = track.albumArtUri,
+                                contentDescription = track.album,
+                                cornerRadius = skin.cornerRadiusDp.dp,
+                                targetSizePx = 720,
+                                preferRgb565 = largeArtRgb565,
+                                crossfadeMs = coverFadeMs,
+                                modifier = mod
+                            )
+                        }
+                    },
+                    seekbarContent = {
+                        SeekbarSection(
+                            positionMsFlow = positionMsFlow,
+                            durationMs = playback.durationMs,
+                            seekbarStyle = skin.seekbarStyle,
+                            thicknessDp = skin.seekbarThicknessDp,
+                            cornerRadiusDp = skin.seekbarCornerRadiusDp,
+                            waveformPeaks = playback.waveformPeaks,
+                            timeColor = npSecondaryText,
+                            showBadgePill = showTextPill || hasAnyCustomBg,
+                            pillColor = boostPillColor,
+                            onSeek = onSeek
+                        )
+                    },
+                    lyricsContent = { onDismiss ->
+                        if (playback.lyrics.isNotEmpty() && (studio.enhancedKaraokeLrcEnabled || studio.dualLanguageLyricsEnabled || studio.kineticTypographyMode)) {
+                            ExpressiveLyricsListLive(
+                                positionMsFlow = positionMsFlow,
+                                lyrics = playback.lyrics,
+                                skin = skin,
+                                studio = studio,
+                                primaryText = npPrimaryText,
+                                secondaryText = npSecondaryText,
+                                accentColor = npReadableAccent,
+                                onSeek = { rawTime -> onSeek((rawTime - skin.lyricsOffsetMs).coerceAtLeast(0L)) },
+                                onShareQuote = { line ->
+                                    val quoteAccentArgb = npReadableAccent.toArgb()
+                                    uiScope.launch {
+                                        LyricQuoteExporter.shareQuoteCard(
+                                            context = context,
+                                            quote = line.text,
+                                            trackTitle = track.title,
+                                            artist = track.artist,
+                                            accentHex = quoteAccentArgb
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            SyncedLyricsPanel(
+                                lyrics = playback.lyrics,
+                                isLoading = playback.isLoadingLyrics,
+                                positionMsFlow = positionMsFlow,
+                                fontSizeSp = skin.lyricsFontSizeSp,
+                                alignment = skin.lyricsAlignment,
+                                offsetMs = skin.lyricsOffsetMs,
+                                onAdjustOffset = { delta -> onChangeLyricsOffset(skin.lyricsOffsetMs + delta) },
+                                onSeekToLine = { rawTime -> onSeek((rawTime - skin.lyricsOffsetMs).coerceAtLeast(0L)) },
+                                onDismiss = onDismiss
+                            )
+                        }
+                    },
+                    onBack = onBack,
+                    onPlayPause = onPlayPause,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    onToggleShuffle = onToggleShuffle,
+                    onCycleRepeat = onCycleRepeat,
+                    onToggleFavorite = onToggleFavorite,
+                    onOpenEqualizer = onOpenEqualizer,
+                    onOpenVolumeBooster = onOpenVolumeBooster,
+                    onSelectQueueIndex = onSelectQueueIndex,
+                    onCoverDoubleTapAction = handleCoverDoubleTap,
+                    onOpenFullScreenLyrics = onOpenFullScreenLyrics
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .widthIn(max = 600.dp)
-                .align(Alignment.TopCenter)
                 .padding(horizontal = if (skin.albumArtStyle == AlbumArtStyle.EDGE_TO_EDGE) 12.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -582,14 +750,7 @@ fun NowPlayingScreen(
                 label = "artLyricsCrossfade"
             ) { lyricsVisible ->
                 if (!lyricsVisible) {
-                    val artGestureModifier = Modifier
-                        .pointerInput(track.id, prefs.gestures) {
-                            detectTapGestures(
-                                onTap = { showLyrics = true },
-                                onDoubleTap = { handleGesture(prefs.gestures.artDoubleTap) },
-                                onLongPress = { handleGesture(prefs.gestures.artLongPress) }
-                            )
-                        }
+                    val artSwipeModifier = Modifier
                         .pointerInput(track.id, prefs.gestures) {
                             detectHorizontalDragGestures(
                                 onDragStart = { hDragAccum = 0f },
@@ -613,7 +774,16 @@ fun NowPlayingScreen(
                             )
                         }
 
-                    Box(
+                    val artGestureModifier = artSwipeModifier
+
+                    CoverArtGestureOverlay(
+                        enabled = studio.doubleTapSeekEnabled,
+                        seekSeconds = studio.doubleTapSeekSeconds,
+                        leftAction = studio.doubleTapLeftAction,
+                        rightAction = studio.doubleTapRightAction,
+                        onActionTriggered = handleCoverDoubleTap,
+                        onSingleTap = { showLyrics = true },
+                        onLongPress = { handleGesture(prefs.gestures.artLongPress) },
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
@@ -622,8 +792,7 @@ fun NowPlayingScreen(
                                     rotationY = gyroTilt.rollDeg
                                     cameraDistance = 12f * density
                                 }
-                            },
-                        contentAlignment = Alignment.Center
+                            }
                     ) {
                         if (studio.lyricCardFlipEnabled && sleeveFlipped) {
                             LinerNotesSleeveCard(
@@ -753,13 +922,30 @@ fun NowPlayingScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Synced Lyrics • Tap share on active line", style = MaterialTheme.typography.labelSmall, color = npSecondaryText)
-                            Text(
-                                text = "Close",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = npReadableAccent,
-                                modifier = Modifier.clickable { showLyrics = false }.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Text("Synced Lyrics • Tap line to seek", style = MaterialTheme.typography.labelSmall, color = npSecondaryText)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = npReadableAccent.copy(alpha = 0.22f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onOpenFullScreenLyrics)
+                                        .testTag("np_lyrics_header_fullscreen_btn")
+                                ) {
+                                    Text(
+                                        text = "Full-Screen",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = npReadableAccent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "Close",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = npReadableAccent,
+                                    modifier = Modifier.clickable { showLyrics = false }.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                         val quoteAccentArgb = npReadableAccent.toArgb()
                         ExpressiveLyricsListLive(
@@ -835,20 +1021,45 @@ fun NowPlayingScreen(
                 }
             }
 
-            if (skin.showSignalPathBadge) {
+            if (skin.showSignalPathBadge || playback.lyrics.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (hasRichBackdrop) boostPillColor else MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = playback.signalPath.badgeText +
-                                if (prefs.dsp.enabled) " · DSP: ${prefs.dsp.activePresetName}" else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (hasRichBackdrop) npReadableAccent else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (skin.showSignalPathBadge) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (hasRichBackdrop) boostPillColor else MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = playback.signalPath.badgeText +
+                                    if (prefs.dsp.enabled) " · DSP: ${prefs.dsp.activePresetName}" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (hasRichBackdrop) npReadableAccent else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+                    if (playback.lyrics.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = npReadableAccent.copy(alpha = 0.22f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenFullScreenLyrics)
+                                .testTag("np_fullscreen_lyrics_pill")
+                        ) {
+                            Text(
+                                text = "Full-Screen Lyrics",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = npReadableAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -949,12 +1160,12 @@ fun NowPlayingScreen(
             ) {
                 IconButton(onClick = onToggleShuffle, modifier = Modifier.testTag("np_shuffle_button")) {
                     Icon(
-                        Icons.Rounded.Shuffle, contentDescription = "Shuffle",
+                        OneUiIcons.shuffle(skin.iconStyle), contentDescription = "Shuffle",
                         tint = if (playback.shuffleEnabled) npReadableAccent else npSecondaryText
                     )
                 }
                 IconButton(onClick = onPrevious, modifier = Modifier.testTag("np_prev_button")) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = npPrimaryText, modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
+                    Icon(OneUiIcons.skipPrev(skin.iconStyle), contentDescription = "Previous", tint = npPrimaryText, modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
                 }
                 if (skin.proButtonsLayout) {
                     IconButton(onClick = { onExecuteGesture(GestureAction.SEEK_BACK_10) }) {
@@ -986,11 +1197,11 @@ fun NowPlayingScreen(
                     }
                 }
                 IconButton(onClick = onNext, modifier = Modifier.testTag("np_next_button")) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = npPrimaryText, modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
+                    Icon(OneUiIcons.skipNext(skin.iconStyle), contentDescription = "Next", tint = npPrimaryText, modifier = Modifier.size(if (skin.proButtonsLayout) 30.dp else 36.dp))
                 }
                 IconButton(onClick = onCycleRepeat, modifier = Modifier.testTag("np_repeat_button")) {
                     Icon(
-                        if (playback.repeatMode == RepeatModeOption.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        OneUiIcons.repeat(skin.iconStyle, playback.repeatMode == RepeatModeOption.ONE),
                         contentDescription = "Repeat",
                         tint = if (playback.repeatMode != RepeatModeOption.OFF) npReadableAccent else npSecondaryText
                     )
@@ -999,19 +1210,51 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Up Next Queue Shortcut
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = if (hasRichBackdrop) boostPillColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                modifier = Modifier.clickable(onClick = onOpenQueue).padding(bottom = 12.dp).testTag("np_queue_button")
+            // Up Next Queue & Volume Booster Shortcuts
+            Row(
+                modifier = Modifier.padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (hasRichBackdrop) boostPillColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                    modifier = Modifier.clickable(onClick = onOpenQueue).testTag("np_queue_button")
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = npPrimaryText, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Up Next (${playback.queue.size})", style = MaterialTheme.typography.labelLarge, color = npPrimaryText)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(OneUiIcons.queue(skin.iconStyle), contentDescription = null, tint = npPrimaryText, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Up Next (${playback.queue.size})", style = MaterialTheme.typography.labelLarge, color = npPrimaryText)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (studio.volumeBoostEnabled) npReadableAccent.copy(alpha = 0.24f) else if (hasRichBackdrop) boostPillColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                    modifier = Modifier.clickable(onClick = onOpenVolumeBooster).testTag("np_boost_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            OneUiIcons.volume(skin.iconStyle),
+                            contentDescription = "Volume Booster",
+                            tint = if (studio.volumeBoostEnabled) npReadableAccent else npPrimaryText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (studio.volumeBoostEnabled) "${studio.volumeBoostPercent}%" else "Boost",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (studio.volumeBoostEnabled) npReadableAccent else npPrimaryText
+                        )
+                    }
+                }
+            }
+        }
                 }
             }
         }

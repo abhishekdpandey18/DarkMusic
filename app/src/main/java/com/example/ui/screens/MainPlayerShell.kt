@@ -10,11 +10,19 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,15 +36,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -49,6 +60,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,23 +82,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.model.BgImageScope
 import com.example.domain.model.GestureAction
+import com.example.domain.model.LandscapePlayerExpandAnim
 import com.example.domain.model.LibraryTab
 import com.example.domain.model.Track
 import com.example.ui.components.AddToPlaylistSheet
 import com.example.ui.components.CustomGalleryBackdropLayer
+import com.example.ui.components.LocalAdaptiveLayoutInfo
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.findHostActivity
 import com.example.ui.components.NowPlayingScreen
+import com.example.ui.components.OneUiIcons
 import com.example.ui.components.PermissionGateView
+import com.example.ui.components.ProvideAdaptiveLayoutInfo
 import com.example.ui.components.TrackActionsSheet
 import com.example.ui.components.TrackInfoAndTagDialog
 import com.example.ui.theme.rememberSunsetShiftAlpha
@@ -143,6 +165,7 @@ fun MainPlayerShell(
     val trashBin by viewModel.trashBin.collectAsStateWithLifecycle()
     val settingsHistory by viewModel.settingsHistory.collectAsStateWithLifecycle()
     val pomodoroActive by viewModel.pomodoroActive.collectAsStateWithLifecycle()
+    val volumeBoostStatus by viewModel.volumeBoostStatus.collectAsStateWithLifecycle()
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         viewModel.setUiActive(true)
@@ -172,6 +195,9 @@ fun MainPlayerShell(
     var libraryToolsInitialTab by remember { mutableStateOf(0) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showVolumeBoosterSheet by remember { mutableStateOf(false) }
+    var showFullScreenLyrics by remember { mutableStateOf(false) }
+    var showTextBanner by remember { mutableStateOf(false) }
     var activeCollection by remember { mutableStateOf<CollectionOverlay?>(null) }
     var trackForActions by remember { mutableStateOf<Track?>(null) }
     var trackForPlaylist by remember { mutableStateOf<Track?>(null) }
@@ -246,7 +272,9 @@ fun MainPlayerShell(
     val hasWholeAppBg = prefs.skin.customBgUri.isNotBlank() && prefs.skin.customBgScope == BgImageScope.WHOLE_APP
     val allowRealTimeBlur = !prefs.lightweightMode && prefs.ramTier.allowRealTimeBlur
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    ProvideAdaptiveLayoutInfo {
+        val adaptive = LocalAdaptiveLayoutInfo.current
+        Box(modifier = Modifier.fillMaxSize()) {
         if (hasWholeAppBg) {
             CustomGalleryBackdropLayer(
                 skin = prefs.skin,
@@ -254,6 +282,202 @@ fun MainPlayerShell(
                 dimBaseColor = MaterialTheme.colorScheme.background
             )
         }
+        val hostView = LocalView.current
+        val shouldImmersiveLandscape = adaptive.isLandscape && prefs.studio.landscapeImmersiveHideBars
+        DisposableEffect(shouldImmersiveLandscape, showFullScreenLyrics, showTextBanner) {
+            val activity = context.findHostActivity()
+            val window = activity?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, hostView) }
+            if (shouldImmersiveLandscape && !showFullScreenLyrics && !showTextBanner) {
+                controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller?.hide(WindowInsetsCompat.Type.systemBars())
+            } else if (!showFullScreenLyrics && !showTextBanner) {
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {
+                if (shouldImmersiveLandscape && !showFullScreenLyrics && !showTextBanner) {
+                    controller?.show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+
+        val useLandscapeSplit = adaptive.isLandscape && prefs.studio.landscapeSplitEnabled && (hasAudioPermission || visibleTracks.isNotEmpty())
+        val parallaxActive = useLandscapeSplit && prefs.studio.landscapeBgDepthParallax && showNowPlaying && playback.currentTrack != null
+        val landscapeBgScale by animateFloatAsState(
+            targetValue = if (parallaxActive) 0.94f else 1f,
+            animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f),
+            label = "landscape_bg_scale"
+        )
+        val landscapeBgAlpha by animateFloatAsState(
+            targetValue = if (parallaxActive) 0.65f else 1f,
+            animationSpec = tween(220),
+            label = "landscape_bg_alpha"
+        )
+
+        if (useLandscapeSplit) {
+            val landPagerState = rememberPagerState(
+                initialPage = remember(visibleTabs) { visibleTabs.indexOf(selectedTab).coerceAtLeast(0) },
+                pageCount = { visibleTabs.size }
+            )
+            LaunchedEffect(landPagerState.currentPage, visibleTabs) {
+                visibleTabs.getOrNull(landPagerState.currentPage)?.let { tab ->
+                    if (selectedTab != tab) selectedTab = tab
+                }
+            }
+            val landVisualizerLevels by viewModel.visualizerLevels.collectAsStateWithLifecycle()
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = landscapeBgScale
+                        scaleY = landscapeBgScale
+                        alpha = landscapeBgAlpha
+                    }
+            ) {
+                LandscapeOneUiSplitLayout(
+                    hasWholeAppBg = hasWholeAppBg,
+                    visibleTabs = visibleTabs,
+                    selectedTab = selectedTab,
+                    pagerState = landPagerState,
+                    prefs = prefs,
+                    playback = playback,
+                    positionMsFlow = viewModel.playbackPositionMs,
+                    visualizerLevels = landVisualizerLevels,
+                    onSelectTab = { tabIdx, tab ->
+                        selectedTab = tab
+                        uiScope.launch {
+                            landPagerState.animateScrollToPage(
+                                page = tabIdx,
+                                animationSpec = com.example.ui.components.OneUiSprings.Sheet
+                            )
+                        }
+                    },
+                    onUpdateStudio = viewModel::updateStudio,
+                    onOpenSearch = { showSearch = true },
+                    onOpenSettings = { showSettings = true },
+                    onOpenTextBanner = { showTextBanner = true },
+                    onOpenEqualizer = { showEqualizerSheet = true },
+                    onOpenVolumeBooster = { showVolumeBoosterSheet = true },
+                    onOpenRituals = { showRitualsSheet = true },
+                    onOpenQueue = { showQueueSheet = true },
+                    onRescan = { viewModel.scanLibrary() },
+                    onExpandNowPlaying = { if (playback.currentTrack != null) showNowPlaying = true },
+                    onOpenFullScreenLyrics = { showFullScreenLyrics = true },
+                    onPlayPause = viewModel::togglePlayPause,
+                    onNext = viewModel::skipNext,
+                    onPrevious = viewModel::skipPrevious,
+                    onSeek = viewModel::seekTo,
+                    onSeekBy = viewModel::seekBy,
+                    onToggleShuffle = viewModel::toggleShuffle,
+                    onCycleRepeat = viewModel::cycleRepeatMode,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    listPageContent = { pageIdx, bottomPad ->
+                        when (visibleTabs.getOrNull(pageIdx) ?: LibraryTab.TRACKS) {
+                            LibraryTab.FAVORITES -> FavoritesTabContent(
+                                tracks = favoriteTracks,
+                                currentTrackId = playback.currentTrack?.id,
+                                isPlaying = playback.isPlaying,
+                                bottomPadding = bottomPad,
+                                onPlayTracks = { list, idx, shuffle -> viewModel.playTracks(list, idx, shuffle) },
+                                onTrackMore = { trackForActions = it }
+                            )
+                            LibraryTab.PLAYLISTS -> PlaylistsTabContent(
+                                smartPlaylists = smartPlaylists,
+                                userPlaylists = userPlaylists,
+                                allTracksCount = { pl -> viewModel.resolveTracks(pl.trackIds).size },
+                                bottomPadding = bottomPad,
+                                onOpenPlaylist = { pl ->
+                                    val plTracks = viewModel.resolveTracks(pl.trackIds)
+                                    activeCollection = CollectionOverlay(
+                                        title = pl.name,
+                                        subtitle = "${plTracks.size} tracks",
+                                        artworkUri = plTracks.firstNotNullOfOrNull { it.albumArtUri },
+                                        tracks = plTracks
+                                    )
+                                },
+                                onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                onDeletePlaylist = { viewModel.deletePlaylist(it) }
+                            )
+                            LibraryTab.TRACKS -> TracksTabContent(
+                                tracks = visibleTracks,
+                                currentTrackId = playback.currentTrack?.id,
+                                isPlaying = playback.isPlaying,
+                                sortOption = prefs.trackSortOption,
+                                sortAscending = prefs.trackSortAscending,
+                                bottomPadding = bottomPad,
+                                onChangeSort = { opt, asc -> viewModel.setTrackSort(opt, asc) },
+                                onPlayTracks = { list, idx, shuffle -> viewModel.playTracks(list, idx, shuffle) },
+                                onTrackMore = { trackForActions = it },
+                                onRescan = { viewModel.scanLibrary() }
+                            )
+                            LibraryTab.ALBUMS -> AlbumsTabContent(
+                                albums = albums,
+                                bottomPadding = bottomPad,
+                                onSetGridColumns = { cols -> viewModel.updateSkin { it.copy(gridColumns = cols) } },
+                                onOpenAlbum = { album ->
+                                    activeCollection = CollectionOverlay(
+                                        title = album.title,
+                                        subtitle = "${album.artist} · ${album.tracks.size} tracks",
+                                        artworkUri = album.albumArtUri,
+                                        tracks = album.tracks
+                                    )
+                                }
+                            )
+                            LibraryTab.ARTISTS -> ArtistsTabContent(
+                                artists = artists,
+                                bottomPadding = bottomPad,
+                                onOpenArtist = { artist ->
+                                    activeCollection = CollectionOverlay(
+                                        title = artist.name,
+                                        subtitle = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                                        artworkUri = artist.albumArtUri,
+                                        tracks = artist.tracks
+                                    )
+                                }
+                            )
+                            LibraryTab.GENRES -> GenresTabContent(
+                                genres = genres,
+                                bottomPadding = bottomPad,
+                                onOpenGenre = { genre ->
+                                    activeCollection = CollectionOverlay(
+                                        title = genre.name,
+                                        subtitle = "${genre.tracks.size} tracks",
+                                        artworkUri = genre.tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                        tracks = genre.tracks
+                                    )
+                                }
+                            )
+                            LibraryTab.FOLDERS -> FoldersTabContent(
+                                folders = folders,
+                                bottomPadding = bottomPad,
+                                onOpenFolder = { folder ->
+                                    activeCollection = CollectionOverlay(
+                                        title = folder.name,
+                                        subtitle = folder.path,
+                                        artworkUri = folder.tracks.firstNotNullOfOrNull { it.albumArtUri },
+                                        tracks = folder.tracks
+                                    )
+                                },
+                                onToggleHideFolder = { viewModel.toggleFolderHidden(it) }
+                            )
+                            LibraryTab.COMPOSERS -> ArtistsTabContent(
+                                artists = artists,
+                                bottomPadding = bottomPad,
+                                onOpenArtist = { artist ->
+                                    activeCollection = CollectionOverlay(
+                                        title = artist.name,
+                                        subtitle = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                                        artworkUri = artist.albumArtUri,
+                                        tracks = artist.tracks
+                                    )
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+        } else {
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
@@ -275,16 +499,22 @@ fun MainPlayerShell(
                     },
                     actions = {
                         IconButton(
+                            onClick = { showTextBanner = true },
+                            modifier = Modifier.testTag("header_text_banner_button")
+                        ) {
+                            Icon(Icons.Rounded.Campaign, contentDescription = "Text Banner")
+                        }
+                        IconButton(
                             onClick = { showSearch = true },
                             modifier = Modifier.testTag("header_search_button")
                         ) {
-                            Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.action_search))
+                            Icon(OneUiIcons.search(prefs.skin.iconStyle), contentDescription = stringResource(R.string.action_search))
                         }
                         IconButton(
                             onClick = { showSettings = true },
                             modifier = Modifier.testTag("header_settings_button")
                         ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
+                            Icon(OneUiIcons.settings(prefs.skin.iconStyle), contentDescription = stringResource(R.string.action_settings))
                         }
                         var moreExpanded by remember { mutableStateOf(false) }
                         Box {
@@ -307,6 +537,20 @@ fun MainPlayerShell(
                                 DropdownMenuItem(
                                     text = { Text("DSP Equalizer & Sleep Timer") },
                                     onClick = { moreExpanded = false; showEqualizerSheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (prefs.studio.volumeBoostEnabled) "Volume Booster (${prefs.studio.volumeBoostPercent}%)"
+                                            else "Volume Booster (Up to 500%)"
+                                        )
+                                    },
+                                    onClick = { moreExpanded = false; showVolumeBoosterSheet = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Text Banner (Say-It-Loud)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
+                                    onClick = { moreExpanded = false; showTextBanner = true }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("A-B Loop, Radio & Focus Timer") },
@@ -373,7 +617,6 @@ fun MainPlayerShell(
                             }
                         }
                     }
-                    // Horizontal Scrollable Customizable One UI Tab Strip synced with HorizontalPager
                     val initialTabIdx = remember(visibleTabs) {
                         visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
                     }
@@ -386,50 +629,17 @@ fun MainPlayerShell(
                             if (selectedTab != tab) selectedTab = tab
                         }
                     }
-                    val tabScrollState = rememberScrollState()
-                    val tabAccent = MaterialTheme.colorScheme.primary
-                    val tabOnAccent = MaterialTheme.colorScheme.onPrimary
-                    val tabIdleBg = MaterialTheme.colorScheme.surfaceVariant
-                    val tabIdleFg = MaterialTheme.colorScheme.onSurfaceVariant
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(tabScrollState)
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        visibleTabs.forEachIndexed { tabIdx, tab ->
-                            val isSelected = pagerState.currentPage == tabIdx
-                            val pageOffset = ((pagerState.currentPage - tabIdx) + pagerState.currentPageOffsetFraction)
-                                .let { kotlin.math.abs(it).coerceIn(0f, 1f) }
-                            val activeFraction = 1f - pageOffset
-                            val pillCorner = (prefs.skin.cornerRadiusDp * 0.85f).coerceIn(6f, 22f).dp
-                            val bg by animateColorAsState(
-                                targetValue = androidx.compose.ui.graphics.lerp(tabIdleBg, tabAccent, activeFraction),
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "tabPillBg"
-                            )
-                            val fg by animateColorAsState(
-                                targetValue = androidx.compose.ui.graphics.lerp(tabIdleFg, tabOnAccent, activeFraction),
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "tabPillFg"
-                            )
-                            val pillInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                shape = RoundedCornerShape(pillCorner),
-                                color = bg,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(pillCorner))
-                                    .clickable(
-                                        interactionSource = pillInteraction,
-                                        indication = androidx.compose.material3.ripple(),
+
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (adaptive.isMediumOrExpandedWidth) {
+                            NavigationRail(
+                                containerColor = if (hasWholeAppBg) Color.Transparent else MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxHeight()
+                            ) {
+                                visibleTabs.forEachIndexed { tabIdx, tab ->
+                                    val isSelected = pagerState.currentPage == tabIdx
+                                    NavigationRailItem(
+                                        selected = isSelected,
                                         onClick = {
                                             selectedTab = tab
                                             uiScope.launch {
@@ -438,37 +648,130 @@ fun MainPlayerShell(
                                                     animationSpec = com.example.ui.components.OneUiSprings.Sheet
                                                 )
                                             }
-                                        }
+                                        },
+                                        icon = {
+                                            Icon(
+                                                OneUiIcons.tabIcon(tab, prefs.skin.iconStyle),
+                                                contentDescription = tab.label
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                maxLines = 1,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("rail_tab_${tab.name.lowercase()}")
                                     )
-                                    .testTag("tab_${tab.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                    ),
-                                    color = fg,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                }
+                                NavigationRailItem(
+                                    selected = showTextBanner,
+                                    onClick = { showTextBanner = true },
+                                    icon = {
+                                        Icon(
+                                            Icons.Rounded.Campaign,
+                                            contentDescription = "Text Banner"
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Banner",
+                                            maxLines = 1,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("rail_text_banner_btn")
                                 )
                             }
                         }
-                    }
 
-                    if (isScanning && visibleTracks.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text("Scanning device audio…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            if (!adaptive.isMediumOrExpandedWidth) {
+                                val tabScrollState = rememberScrollState()
+                                val tabAccent = MaterialTheme.colorScheme.primary
+                                val tabOnAccent = MaterialTheme.colorScheme.onPrimary
+                                val tabIdleBg = MaterialTheme.colorScheme.surfaceVariant
+                                val tabIdleFg = MaterialTheme.colorScheme.onSurfaceVariant
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(tabScrollState)
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    visibleTabs.forEachIndexed { tabIdx, tab ->
+                                        val isSelected = pagerState.currentPage == tabIdx
+                                        val pageOffset = ((pagerState.currentPage - tabIdx) + pagerState.currentPageOffsetFraction)
+                                            .let { kotlin.math.abs(it).coerceIn(0f, 1f) }
+                                        val activeFraction = 1f - pageOffset
+                                        val pillCorner = (prefs.skin.cornerRadiusDp * 0.85f).coerceIn(6f, 22f).dp
+                                        val bg by animateColorAsState(
+                                            targetValue = androidx.compose.ui.graphics.lerp(tabIdleBg, tabAccent, activeFraction),
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            ),
+                                            label = "tabPillBg"
+                                        )
+                                        val fg by animateColorAsState(
+                                            targetValue = androidx.compose.ui.graphics.lerp(tabIdleFg, tabOnAccent, activeFraction),
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            ),
+                                            label = "tabPillFg"
+                                        )
+                                        val pillInteraction = remember { MutableInteractionSource() }
+                                        Surface(
+                                            shape = RoundedCornerShape(pillCorner),
+                                            color = bg,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(pillCorner))
+                                                .clickable(
+                                                    interactionSource = pillInteraction,
+                                                    indication = androidx.compose.material3.ripple(),
+                                                    onClick = {
+                                                        selectedTab = tab
+                                                        uiScope.launch {
+                                                            pagerState.animateScrollToPage(
+                                                                page = tabIdx,
+                                                                animationSpec = com.example.ui.components.OneUiSprings.Sheet
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                                .testTag("tab_${tab.name.lowercase()}")
+                                        ) {
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                                ),
+                                                color = fg,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
-                    } else {
-                        HorizontalPager(
-                            state = pagerState,
-                            beyondViewportPageCount = 1,
-                            key = { idx -> visibleTabs.getOrNull(idx)?.name ?: idx.toString() },
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        ) { pageIdx ->
+
+                            if (isScanning && visibleTracks.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Text("Scanning device audio…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            } else {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    beyondViewportPageCount = 1,
+                                    key = { idx -> visibleTabs.getOrNull(idx)?.name ?: idx.toString() },
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
+                                ) { pageIdx ->
                             when (visibleTabs.getOrNull(pageIdx) ?: LibraryTab.TRACKS) {
                                 LibraryTab.FAVORITES -> FavoritesTabContent(
                                     tracks = favoriteTracks,
@@ -569,11 +872,14 @@ fun MainPlayerShell(
                                         )
                                     }
                                 )
+                                }
                             }
                         }
                     }
+                    }
                 }
             }
+        }
         }
 
         // Sub-Screen Overlays
@@ -686,6 +992,7 @@ fun MainPlayerShell(
                 onSetSkipSilence = viewModel::setSkipSilence,
                 onSetSmartVolume = viewModel::setSmartVolume,
                 onExportBackup = viewModel::exportBackup,
+                onShareBackup = { settingsOnly -> viewModel.shareBackupFile(context, settingsOnly) },
                 onImportBackup = viewModel::importBackup,
                 onOpenWrapped = { showWrapped = true },
                 usbDacStatus = usbDacStatus,
@@ -697,7 +1004,11 @@ fun MainPlayerShell(
                 },
                 onOpenRituals = { showRitualsSheet = true },
                 settingsHistory = settingsHistory,
-                onUndoLastSettingChange = viewModel::undoLastSettingChange
+                onUndoLastSettingChange = viewModel::undoLastSettingChange,
+                volumeBoostStatus = volumeBoostStatus,
+                onOpenVolumeBooster = { showVolumeBoosterSheet = true },
+                onSwitchLauncherIcon = viewModel::switchLauncherIcon,
+                onOpenTextBanner = { showTextBanner = true }
             )
         }
 
@@ -724,8 +1035,8 @@ fun MainPlayerShell(
             )
         }
 
-        // Persistent Mini Player docked above system navigation bar
-        val miniVisible = playback.currentTrack != null && !showNowPlaying && !showSettings && !showWrapped && !showDrivingMode
+        // Persistent Mini Player docked above system navigation bar (disabled in landscape split mode)
+        val miniVisible = !useLandscapeSplit && playback.currentTrack != null && !showNowPlaying && !showSettings && !showWrapped && !showDrivingMode && !showFullScreenLyrics && !showTextBanner
         AnimatedVisibility(
             visible = miniVisible,
             enter = slideInVertically(spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy)) { it } + fadeIn(),
@@ -735,19 +1046,21 @@ fun MainPlayerShell(
                 .windowInsetsPadding(WindowInsets.navigationBars)
         ) {
             playback.currentTrack?.let { track ->
-                MiniPlayerBar(
-                    track = track,
-                    isPlaying = playback.isPlaying,
-                    positionMsFlow = viewModel.playbackPositionMs,
-                    durationMs = playback.durationMs,
-                    gestures = prefs.gestures,
-                    onTap = { showNowPlaying = true },
-                    onPlayPause = { viewModel.togglePlayPause() },
-                    onNext = { viewModel.skipNext() },
-                    onPrevious = { viewModel.skipPrevious() },
-                    onToggleFavorite = { viewModel.toggleFavorite(track) },
-                    onExecuteGesture = ::executeGestureAction
-                )
+                Box(modifier = Modifier.widthIn(max = 580.dp)) {
+                    MiniPlayerBar(
+                        track = track,
+                        isPlaying = playback.isPlaying,
+                        positionMsFlow = viewModel.playbackPositionMs,
+                        durationMs = playback.durationMs,
+                        gestures = prefs.gestures,
+                        onTap = { showNowPlaying = true },
+                        onPlayPause = { viewModel.togglePlayPause() },
+                        onNext = { viewModel.skipNext() },
+                        onPrevious = { viewModel.skipPrevious() },
+                        onToggleFavorite = { viewModel.toggleFavorite(track) },
+                        onExecuteGesture = ::executeGestureAction
+                    )
+                }
             }
         }
 
@@ -764,11 +1077,76 @@ fun MainPlayerShell(
             )
         }
 
-        // Full Now Playing Overlay (isolated visualizerLevels collection prevents library recompositions)
+        // Full Now Playing Overlay (driven by user's Landscape Expansion Animation + mirrored TransformOrigin)
+        val previewOriginX = if (prefs.studio.landscapeSwapLibraryPreview) 0.20f else 0.80f
+        val slideDir = if (prefs.studio.landscapeSwapLibraryPreview) -1 else 1
+        val npEnter = if (useLandscapeSplit) {
+            when (prefs.studio.landscapeExpandAnimation) {
+                LandscapePlayerExpandAnim.ZOOM_FROM_PREVIEW ->
+                    scaleIn(
+                        initialScale = 0.70f,
+                        transformOrigin = TransformOrigin(previewOriginX, 0.50f),
+                        animationSpec = spring(dampingRatio = 0.74f, stiffness = 280f)
+                    ) + slideInHorizontally(
+                        initialOffsetX = { (it / 5) * slideDir },
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 300f)
+                    ) + fadeIn(tween(220))
+                LandscapePlayerExpandAnim.SLIDE_SCALE ->
+                    slideInHorizontally(
+                        initialOffsetX = { it * slideDir },
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 310f)
+                    ) + fadeIn(tween(180))
+                LandscapePlayerExpandAnim.CINEMATIC_FADE ->
+                    scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = tween(360)
+                    ) + fadeIn(tween(340))
+                LandscapePlayerExpandAnim.POP_REVEAL ->
+                    scaleIn(
+                        initialScale = 0.86f,
+                        animationSpec = spring(dampingRatio = 0.64f, stiffness = 360f)
+                    ) + fadeIn(tween(180))
+                LandscapePlayerExpandAnim.INSTANT -> fadeIn(tween(1))
+            }
+        } else {
+            slideInVertically(com.example.ui.components.OneUiSprings.SheetOffset) { it / 2 } + fadeIn(com.example.ui.components.OneUiSprings.Sheet)
+        }
+        val npExit = if (useLandscapeSplit) {
+            when (prefs.studio.landscapeExpandAnimation) {
+                LandscapePlayerExpandAnim.ZOOM_FROM_PREVIEW ->
+                    scaleOut(
+                        targetScale = 0.74f,
+                        transformOrigin = TransformOrigin(previewOriginX, 0.50f),
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f)
+                    ) + slideOutHorizontally(
+                        targetOffsetX = { (it / 6) * slideDir },
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f)
+                    ) + fadeOut(tween(180))
+                LandscapePlayerExpandAnim.SLIDE_SCALE ->
+                    slideOutHorizontally(
+                        targetOffsetX = { it * slideDir },
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f)
+                    ) + fadeOut(tween(160))
+                LandscapePlayerExpandAnim.CINEMATIC_FADE ->
+                    scaleOut(
+                        targetScale = 0.97f,
+                        animationSpec = tween(260)
+                    ) + fadeOut(tween(240))
+                LandscapePlayerExpandAnim.POP_REVEAL ->
+                    scaleOut(
+                        targetScale = 0.88f,
+                        animationSpec = tween(180)
+                    ) + fadeOut(tween(160))
+                LandscapePlayerExpandAnim.INSTANT -> fadeOut(tween(1))
+            }
+        } else {
+            slideOutVertically(com.example.ui.components.OneUiSprings.SheetOffset) { it / 2 } + fadeOut(com.example.ui.components.OneUiSprings.Sheet)
+        }
+
         AnimatedVisibility(
             visible = showNowPlaying && playback.currentTrack != null,
-            enter = slideInVertically(com.example.ui.components.OneUiSprings.SheetOffset) { it / 2 } + fadeIn(com.example.ui.components.OneUiSprings.Sheet),
-            exit = slideOutVertically(com.example.ui.components.OneUiSprings.SheetOffset) { it / 2 } + fadeOut(com.example.ui.components.OneUiSprings.Sheet)
+            enter = npEnter,
+            exit = npExit
         ) {
             val visualizerLevels by viewModel.visualizerLevels.collectAsStateWithLifecycle()
             NowPlayingScreen(
@@ -792,7 +1170,44 @@ fun MainPlayerShell(
                 onChangeArtStyle = { style -> viewModel.updateSkin { it.copy(albumArtStyle = style) } },
                 onChangeLyricsOffset = { offset -> viewModel.updateSkin { it.copy(lyricsOffsetMs = offset) } },
                 onExecuteGesture = ::executeGestureAction,
-                beatPulseSeq = viewModel.beatPulseSeq
+                beatPulseSeq = viewModel.beatPulseSeq,
+                onOpenVolumeBooster = { showVolumeBoosterSheet = true },
+                onSelectQueueIndex = viewModel::skipToQueueIndex,
+                onOpenFullScreenLyrics = { showFullScreenLyrics = true }
+            )
+        }
+
+        // Full-Screen Animated Lyrics Mode Overlay
+        AnimatedVisibility(
+            visible = showFullScreenLyrics && playback.currentTrack != null,
+            enter = fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = fadeOut(com.example.ui.components.OneUiSprings.Sheet)
+        ) {
+            val fsVisualizerLevels by viewModel.visualizerLevels.collectAsStateWithLifecycle()
+            FullScreenLyricsScreen(
+                playback = playback,
+                positionMsFlow = viewModel.playbackPositionMs,
+                prefs = prefs,
+                onPlayPause = viewModel::togglePlayPause,
+                onNext = viewModel::skipNext,
+                onPrevious = viewModel::skipPrevious,
+                onSeek = viewModel::seekTo,
+                onUpdateStudio = viewModel::updateStudio,
+                onClose = { showFullScreenLyrics = false },
+                visualizerLevels = fsVisualizerLevels
+            )
+        }
+
+        // Standalone Text Banner / Say-It-Loud Mode Overlay
+        AnimatedVisibility(
+            visible = showTextBanner,
+            enter = fadeIn(com.example.ui.components.OneUiSprings.Sheet),
+            exit = fadeOut(com.example.ui.components.OneUiSprings.Sheet)
+        ) {
+            TextBannerScreen(
+                studio = prefs.studio,
+                onUpdateStudio = viewModel::updateStudio,
+                onClose = { showTextBanner = false }
             )
         }
 
@@ -914,6 +1329,15 @@ fun MainPlayerShell(
             )
         }
 
+        if (showVolumeBoosterSheet) {
+            VolumeBoosterSheet(
+                studio = prefs.studio,
+                status = volumeBoostStatus,
+                onUpdateStudio = viewModel::updateStudio,
+                onDismiss = { showVolumeBoosterSheet = false }
+            )
+        }
+
         trackForActions?.let { track ->
             TrackActionsSheet(
                 track = track,
@@ -956,6 +1380,7 @@ fun MainPlayerShell(
                     .fillMaxSize()
                     .background(Color(0xFFFF9800).copy(alpha = sunsetAlpha))
             )
+        }
         }
     }
 }

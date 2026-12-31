@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
@@ -36,6 +37,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.OnboardingState
+import com.example.domain.model.RotationLockMode
 import com.example.domain.model.ThemeModeOption
 import com.example.ui.screens.MainPlayerShell
 import com.example.ui.screens.RamProfileOnboardingScreen
@@ -105,6 +107,15 @@ class MainActivity : ComponentActivity() {
                 if (onboardingState is OnboardingState.Completed && permissionGranted) {
                     withFrameNanos { }
                     musicViewModel.scanLibrary(forceFullRescan = false)
+                }
+            }
+
+            // Apply user-configured orientation lock safely
+            LaunchedEffect(prefs.studio.rotationLockMode) {
+                requestedOrientation = when (prefs.studio.rotationLockMode) {
+                    RotationLockMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    RotationLockMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    RotationLockMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 }
             }
 

@@ -206,5 +206,81 @@ data class StudioConfig(
     val folderContinuousPlayEnabled: Boolean = false,
     val onlineLyricsFallbackEnabled: Boolean = false,
     val themeUiClickSoundsEnabled: Boolean = false,
-    val guidedTourCompleted: Boolean = false
+    val guidedTourCompleted: Boolean = false,
+
+    // 8. Interactive Cover Art Double-Tap Gestures
+    val doubleTapSeekEnabled: Boolean = true,
+    val doubleTapSeekSeconds: Int = 10,
+    val doubleTapLeftAction: CoverDoubleTapAction = CoverDoubleTapAction.SEEK_BACKWARD,
+    val doubleTapRightAction: CoverDoubleTapAction = CoverDoubleTapAction.SEEK_FORWARD,
+
+    // 9. Samsung One UI Launcher Icon Switcher
+    val launcherIconStyle: LauncherIconStyle = LauncherIconStyle.ONE_UI_DARK,
+
+    // 10. Distortion-Free Volume Booster (100%–500%) & Global Audio Service
+    val volumeBoostEnabled: Boolean = false,
+    val volumeBoostPercent: Int = 100,
+    val volumeBoostPreset: VolumeBoostPreset = VolumeBoostPreset.NORMAL,
+    val volumeBoostGlobalMode: Boolean = false,
+    val volumeBoostSoftKneeLimiter: Boolean = true,
+
+    // 11. Orientation Lock, Transitions & Split-Screen Landscape Now Playing
+    val rotationLockMode: RotationLockMode = RotationLockMode.AUTO,
+    val rotationTransitionStyle: RotationTransitionStyle = RotationTransitionStyle.MORPH_SLIDE,
+    val landscapeSwapPanes: Boolean = false,
+    val landscapeSplitRatio: LandscapeSplitRatio = LandscapeSplitRatio.SPLIT_50_50,
+    val landscapeShowLyricsTab: Boolean = true,
+    val landscapeShowQueueTab: Boolean = true,
+    // 11b. Horizontal Library Split & Player Preview Customization
+    val landscapeSplitEnabled: Boolean = true,
+    val landscapeLibrarySplitRatio: LandscapeLibrarySplitRatio = LandscapeLibrarySplitRatio.SPLIT_60_40,
+    val landscapeSwapLibraryPreview: Boolean = false,
+    val landscapeShowPreviewCard: Boolean = true,
+    val landscapeTabBarStyle: LandscapeTabBarStyle = LandscapeTabBarStyle.PILL_CHIPS,
+    val landscapeCompactHeader: Boolean = false,
+    val landscapeShowTextBannerShortcut: Boolean = true,
+    val landscapeImmersiveHideBars: Boolean = false,
+    val landscapePreviewDensity: LandscapePreviewDensity = LandscapePreviewDensity.COMFORTABLE,
+    val landscapePreviewArtworkScale: Float = 1.0f,
+    val landscapePreviewAmbientTint: Boolean = true,
+    val landscapePreviewShowVisualizer: Boolean = true,
+    val landscapePreviewShowSeekbar: Boolean = true,
+    val landscapePreviewShowShuffleRepeat: Boolean = true,
+    val landscapePreviewShowBoostPill: Boolean = true,
+    val landscapeExpandAnimation: LandscapePlayerExpandAnim = LandscapePlayerExpandAnim.ZOOM_FROM_PREVIEW,
+    val landscapeBgDepthParallax: Boolean = true,
+    val landscapeLyricsSplitRatio: LandscapeSplitRatio = LandscapeSplitRatio.SPLIT_40_60,
+
+    // 12. Ultimate Customizable Notification Player
+    val notifRenderMode: NotificationRenderMode = NotificationRenderMode.HYBRID,
+    val notifActionOrder: List<NotificationActionType> = NotificationActionType.DEFAULT_ORDER,
+    val notifVisibleActions: List<NotificationActionType> = NotificationActionType.DEFAULT_VISIBLE,
+    val notifBgStyle: NotificationBgStyle = NotificationBgStyle.ALBUM_ART_BLUR,
+    val notifTimeFormat: NotificationTimeFormat = NotificationTimeFormat.ELAPSED_TOTAL,
+    val notifCompactView: Boolean = false,
+
+    // 13. Full-Screen Animated Lyrics Mode
+    val fullScreenLyricsPreset: LyricAnimationPreset = LyricAnimationPreset.SYNCED_KARAOKE_GLOW,
+    val fullScreenLyricsWeight: LyricFontWeightOption = LyricFontWeightOption.BOLD,
+    val fullScreenLyricsSizeSp: Float = 28f,
+    val fullScreenLyricsAlignment: LyricsAlignment = LyricsAlignment.CENTER,
+
+    // 14. Standalone Horizontal Text Banner (Say-It-Loud Mode)
+    val bannerPreset: BannerAnimationPreset = BannerAnimationPreset.SMOOTH_MARQUEE,
+    val bannerColorHex: String = "#00E5FF",
+    val bannerSpeed: Float = 1.0f,
+    val bannerFontScale: Float = 0.58f,
+    val bannerPortraitMode: Boolean = false,
+    val bannerMirrorText: Boolean = false,
+    val bannerSavedPhrases: List<String> = listOf(
+        "MEET AT THE FRONT",
+        "GRAB ME A COFFEE",
+        "CALL ME LATER",
+        "HELLO!",
+        "LOVE THIS SONG"
+    ),
+    val bannerHistory: List<String> = emptyList(),
+
+    // 15. 100-Option Pro Customization Catalog (sparse JSON overrides)
+    val proOptions: ProCustomizations = ProCustomizations()
 )

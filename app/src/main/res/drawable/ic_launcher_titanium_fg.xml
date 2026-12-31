@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist silver eighth note stroke -->
+    <path
+        android:fillColor="#FFE6E9F0"
+        android:pathData="M56,33v28.2a9,9 0,1 0,5 8.05v-27.25l12,-3.2v-9.6z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF8E95A5"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M34,62c2,-7 8,-11 14,-11" />
+</vector>

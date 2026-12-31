@@ -3,4 +3,7 @@
     <cache-path
         name="wrapped_shares"
         path="wrapped_shares/" />
+    <cache-path
+        name="shared_backups"
+        path="backups/" />
 </paths>

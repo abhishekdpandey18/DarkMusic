@@ -16,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.media.PlaylistFileFormat
 import com.example.domain.model.ArtistPhotoResolution
+import com.example.domain.model.LyricAnimationPreset
+import com.example.domain.model.LyricFontWeightOption
+import com.example.domain.model.LyricsAlignment
 import com.example.domain.model.SkinConfig
 import com.example.domain.model.StudioConfig
 import com.example.domain.model.UserPlaylist
@@ -49,6 +52,7 @@ internal fun SettingsMenuLyricsTagsScreen(
         val mapped = when (highlightId) {
             "m7_custom_art" -> "m7_tag_editor"
             "m7_playlist_io" -> "m7_cue_sheets"
+            "m7_fullscreen_lyrics" -> "m7_lyrics_style"
             else -> highlightId
         }
         val idx = keys.indexOf(mapped)
@@ -83,6 +87,39 @@ internal fun SettingsMenuLyricsTagsScreen(
                 OneUiToggleRow("Dual-Language Translation", "Show secondary translation line under active lyrics", studio.dualLanguageLyricsEnabled) { v -> onUpdateStudio { it.copy(dualLanguageLyricsEnabled = v) } }
                 OneUiToggleRow("Kinetic Typography Mode", "Subtle expressive motion for the active lyric line", studio.kineticTypographyMode) { v -> onUpdateStudio { it.copy(kineticTypographyMode = v) } }
                 OneUiToggleRow("Online LRCLIB Lyrics Fallback", "Opt-in Wi-Fi lyrics lookup when no local .lrc exists", studio.onlineLyricsFallbackEnabled) { v -> onUpdateStudio { it.copy(onlineLyricsFallbackEnabled = v) } }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            OneUiHighlightCard(highlighted = highlightId == "m7_fullscreen_lyrics") {
+                Text(
+                    "Full-Screen Animated Lyrics",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = LocalReadableAccent.current
+                )
+                OneUiChipSelectorRow(
+                    label = "Animation Preset",
+                    options = LyricAnimationPreset.entries.map { it.label },
+                    selectedIndex = LyricAnimationPreset.entries.indexOf(studio.fullScreenLyricsPreset).coerceAtLeast(0),
+                    onSelect = { i -> onUpdateStudio { it.copy(fullScreenLyricsPreset = LyricAnimationPreset.entries[i]) } }
+                )
+                OneUiChipSelectorRow(
+                    label = "Font Weight",
+                    options = LyricFontWeightOption.entries.map { it.label },
+                    selectedIndex = LyricFontWeightOption.entries.indexOf(studio.fullScreenLyricsWeight).coerceAtLeast(0),
+                    onSelect = { i -> onUpdateStudio { it.copy(fullScreenLyricsWeight = LyricFontWeightOption.entries[i]) } }
+                )
+                OneUiSliderRow(
+                    label = "Full-Screen Text Size",
+                    valueText = "${studio.fullScreenLyricsSizeSp.toInt()} sp",
+                    value = studio.fullScreenLyricsSizeSp,
+                    range = 18f..44f,
+                    onValueChange = { v -> onUpdateStudio { it.copy(fullScreenLyricsSizeSp = v) } }
+                )
+                OneUiChipSelectorRow(
+                    label = "Text Alignment",
+                    options = LyricsAlignment.entries.map { it.label },
+                    selectedIndex = LyricsAlignment.entries.indexOf(studio.fullScreenLyricsAlignment).coerceAtLeast(0),
+                    onSelect = { i -> onUpdateStudio { it.copy(fullScreenLyricsAlignment = LyricsAlignment.entries[i]) } }
+                )
             }
         }
 

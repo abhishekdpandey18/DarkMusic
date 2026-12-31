@@ -14,6 +14,7 @@ import coil.memory.MemoryCache
 import com.example.audio.AudioRouteMonitor
 import com.example.audio.PowerampDspAudioProcessor
 import com.example.audio.UsbDacMonitor
+import com.example.audio.VolumeBoosterEngine
 import com.example.audio.WaveformDecoder
 import com.example.data.backup.BackupRestoreManager
 import com.example.data.local.DarkPlayerDatabase
@@ -57,6 +58,8 @@ class DarkPlayerApplication : Application(), ImageLoaderFactory {
         private set
     lateinit var waveformDecoder: WaveformDecoder
         private set
+    lateinit var volumeBoosterEngine: VolumeBoosterEngine
+        private set
 
     @Volatile
     var activeRamTier: DeviceRamTier = DeviceRamTier.MID_4_6_GB
@@ -83,6 +86,7 @@ class DarkPlayerApplication : Application(), ImageLoaderFactory {
         audioRouteMonitor = AudioRouteMonitor(this).also { it.start() }
         usbDacMonitor = UsbDacMonitor(this).also { it.start() }
         waveformDecoder = WaveformDecoder(this)
+        volumeBoosterEngine = VolumeBoosterEngine()
 
         applyRamTierBudgets(hw.recommendedTier)
         createNotificationChannel()

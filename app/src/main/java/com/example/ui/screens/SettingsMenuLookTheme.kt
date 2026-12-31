@@ -67,6 +67,7 @@ internal fun SettingsMenuLookThemeScreen(
     onSaveSkinSlot: (Int, String) -> Unit,
     onApplySkinSlot: (Int) -> Unit,
     onDeleteSkinSlot: (Int) -> Unit,
+    onSwitchLauncherIcon: (com.example.domain.model.LauncherIconStyle) -> Unit = {},
     onResetSection: () -> Unit
 ) {
     val skin = prefs.skin
@@ -88,6 +89,15 @@ internal fun SettingsMenuLookThemeScreen(
     ) {
         item(key = "preview") {
             ThemeLivePreviewCard(prefs = prefs)
+        }
+
+        item(key = "m1_launcher_icon") {
+            AppIconAndThemeIconsCard(
+                studio = prefs.studio,
+                skin = skin,
+                onSwitchLauncherIcon = onSwitchLauncherIcon,
+                onUpdateSkin = onUpdateSkin
+            )
         }
 
         item(key = "m1_theme_mode") {

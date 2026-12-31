@@ -2,18 +2,37 @@ package com.example.data.local
 
 import com.example.domain.model.ActiveProfileMode
 import com.example.domain.model.AudioFocusBehavior
+import com.example.domain.model.BannerAnimationPreset
 import com.example.domain.model.ButtonGlowStyle
 import com.example.domain.model.ColorBlindPalette
+import com.example.domain.model.CoverDoubleTapAction
 import com.example.domain.model.ExtendedSortOption
+import com.example.domain.model.LandscapeLibrarySplitRatio
+import com.example.domain.model.LandscapePlayerExpandAnim
+import com.example.domain.model.LandscapePreviewDensity
+import com.example.domain.model.LandscapeSplitRatio
+import com.example.domain.model.LandscapeTabBarStyle
+import com.example.domain.model.LauncherIconStyle
+import com.example.domain.model.LyricAnimationPreset
+import com.example.domain.model.LyricFontWeightOption
+import com.example.domain.model.LyricsAlignment
+import com.example.domain.model.NotificationActionType
+import com.example.domain.model.NotificationBgStyle
+import com.example.domain.model.NotificationRenderMode
+import com.example.domain.model.NotificationTimeFormat
 import com.example.domain.model.NowPlayingIndicatorStyle
 import com.example.domain.model.NpElementSlot
 import com.example.domain.model.PhysicalDeckSkin
+import com.example.domain.model.ProCustomizations
+import com.example.domain.model.RotationLockMode
+import com.example.domain.model.RotationTransitionStyle
 import com.example.domain.model.ScrollerHandedness
 import com.example.domain.model.SettingsHistoryEntry
 import com.example.domain.model.ShuffleAlgorithm
 import com.example.domain.model.SmartPlaylistRule
 import com.example.domain.model.StudioConfig
 import com.example.domain.model.TabDisplayMode
+import com.example.domain.model.VolumeBoostPreset
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -86,6 +105,68 @@ object StudioConfigJsonCodec {
         put("onlineLrc", cfg.onlineLyricsFallbackEnabled)
         put("uiClicks", cfg.themeUiClickSoundsEnabled)
         put("tourDone", cfg.guidedTourCompleted)
+        // Cover art double-tap gestures
+        put("dtSeekOn", cfg.doubleTapSeekEnabled)
+        put("dtSeekSec", cfg.doubleTapSeekSeconds)
+        put("dtLeft", cfg.doubleTapLeftAction.name)
+        put("dtRight", cfg.doubleTapRightAction.name)
+        // Launcher icon
+        put("launcherIcon", cfg.launcherIconStyle.name)
+        // Volume booster (100–500%)
+        put("boostOn", cfg.volumeBoostEnabled)
+        put("boostPct", cfg.volumeBoostPercent)
+        put("boostPreset", cfg.volumeBoostPreset.name)
+        put("boostGlobal", cfg.volumeBoostGlobalMode)
+        put("boostLim", cfg.volumeBoostSoftKneeLimiter)
+        // Rotation & landscape split
+        put("rotLock", cfg.rotationLockMode.name)
+        put("rotTrans", cfg.rotationTransitionStyle.name)
+        put("lsSwap", cfg.landscapeSwapPanes)
+        put("lsSplit", cfg.landscapeSplitRatio.name)
+        put("lsLyr", cfg.landscapeShowLyricsTab)
+        put("lsQ", cfg.landscapeShowQueueTab)
+        put("lsSplitEn", cfg.landscapeSplitEnabled)
+        put("lsLibRatio", cfg.landscapeLibrarySplitRatio.name)
+        put("lsLibSwap", cfg.landscapeSwapLibraryPreview)
+        put("lsPrevShow", cfg.landscapeShowPreviewCard)
+        put("lsTabStyle", cfg.landscapeTabBarStyle.name)
+        put("lsCompactHdr", cfg.landscapeCompactHeader)
+        put("lsBannerBtn", cfg.landscapeShowTextBannerShortcut)
+        put("lsImmersive", cfg.landscapeImmersiveHideBars)
+        put("lsPrevDens", cfg.landscapePreviewDensity.name)
+        put("lsPrevArtScl", cfg.landscapePreviewArtworkScale.toDouble())
+        put("lsPrevTint", cfg.landscapePreviewAmbientTint)
+        put("lsPrevViz", cfg.landscapePreviewShowVisualizer)
+        put("lsPrevSeek", cfg.landscapePreviewShowSeekbar)
+        put("lsPrevSR", cfg.landscapePreviewShowShuffleRepeat)
+        put("lsPrevBoost", cfg.landscapePreviewShowBoostPill)
+        put("lsExpAnim", cfg.landscapeExpandAnimation.name)
+        put("lsBgParallax", cfg.landscapeBgDepthParallax)
+        put("lsLyrRatio", cfg.landscapeLyricsSplitRatio.name)
+        // Notification player
+        put("nRender", cfg.notifRenderMode.name)
+        put("nOrder", cfg.notifActionOrder.joinToString(",") { it.name })
+        put("nVis", cfg.notifVisibleActions.joinToString(",") { it.name })
+        put("nBg", cfg.notifBgStyle.name)
+        put("nTime", cfg.notifTimeFormat.name)
+        put("nCompact", cfg.notifCompactView)
+        // Full-Screen Lyrics
+        put("fsLyrPreset", cfg.fullScreenLyricsPreset.name)
+        put("fsLyrWeight", cfg.fullScreenLyricsWeight.name)
+        put("fsLyrSize", cfg.fullScreenLyricsSizeSp.toDouble())
+        put("fsLyrAlign", cfg.fullScreenLyricsAlignment.name)
+        // Text Banner (Say-It-Loud)
+        put("bnPreset", cfg.bannerPreset.name)
+        put("bnColor", cfg.bannerColorHex)
+        put("bnSpeed", cfg.bannerSpeed.toDouble())
+        put("bnFontScale", cfg.bannerFontScale.toDouble())
+        put("bnPortrait", cfg.bannerPortraitMode)
+        put("bnMirror", cfg.bannerMirrorText)
+        put("bnSaved", JSONArray(cfg.bannerSavedPhrases))
+        put("bnHist", JSONArray(cfg.bannerHistory))
+        if (cfg.proOptions.modifiedCount() > 0) {
+            put("proOpts", cfg.proOptions.toJsonObject())
+        }
     }
 
     fun decode(raw: String?): StudioConfig {
@@ -101,6 +182,12 @@ object StudioConfigJsonCodec {
         val labels = o.optJSONObject("tabLabels")?.let { obj ->
             buildMap { obj.keys().forEach { k -> put(k, obj.optString(k)) } }
         } ?: emptyMap()
+        val bnSaved = o.optJSONArray("bnSaved")?.let { arr ->
+            buildList { for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(::add) }
+        } ?: d.bannerSavedPhrases
+        val bnHist = o.optJSONArray("bnHist")?.let { arr ->
+            buildList { for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(::add) }
+        } ?: emptyList()
         return StudioConfig(
             showDemoTracks = o.optBoolean("showDemo", d.showDemoTracks),
             vinylNeedleDropEnabled = o.optBoolean("needleDrop", d.vinylNeedleDropEnabled),
@@ -160,7 +247,60 @@ object StudioConfigJsonCodec {
             folderContinuousPlayEnabled = o.optBoolean("folderCont", d.folderContinuousPlayEnabled),
             onlineLyricsFallbackEnabled = o.optBoolean("onlineLrc", d.onlineLyricsFallbackEnabled),
             themeUiClickSoundsEnabled = o.optBoolean("uiClicks", d.themeUiClickSoundsEnabled),
-            guidedTourCompleted = o.optBoolean("tourDone", d.guidedTourCompleted)
+            guidedTourCompleted = o.optBoolean("tourDone", d.guidedTourCompleted),
+            doubleTapSeekEnabled = o.optBoolean("dtSeekOn", d.doubleTapSeekEnabled),
+            doubleTapSeekSeconds = o.optInt("dtSeekSec", d.doubleTapSeekSeconds).coerceIn(5, 60),
+            doubleTapLeftAction = enumOr(o.optString("dtLeft"), d.doubleTapLeftAction),
+            doubleTapRightAction = enumOr(o.optString("dtRight"), d.doubleTapRightAction),
+            launcherIconStyle = enumOr(o.optString("launcherIcon"), d.launcherIconStyle),
+            volumeBoostEnabled = o.optBoolean("boostOn", d.volumeBoostEnabled),
+            volumeBoostPercent = o.optInt("boostPct", d.volumeBoostPercent).coerceIn(100, 500),
+            volumeBoostPreset = enumOr(o.optString("boostPreset"), d.volumeBoostPreset),
+            volumeBoostGlobalMode = o.optBoolean("boostGlobal", d.volumeBoostGlobalMode),
+            volumeBoostSoftKneeLimiter = o.optBoolean("boostLim", d.volumeBoostSoftKneeLimiter),
+            rotationLockMode = enumOr(o.optString("rotLock"), d.rotationLockMode),
+            rotationTransitionStyle = enumOr(o.optString("rotTrans"), d.rotationTransitionStyle),
+            landscapeSwapPanes = o.optBoolean("lsSwap", d.landscapeSwapPanes),
+            landscapeSplitRatio = enumOr(o.optString("lsSplit"), d.landscapeSplitRatio),
+            landscapeShowLyricsTab = o.optBoolean("lsLyr", d.landscapeShowLyricsTab),
+            landscapeShowQueueTab = o.optBoolean("lsQ", d.landscapeShowQueueTab),
+            landscapeSplitEnabled = o.optBoolean("lsSplitEn", d.landscapeSplitEnabled),
+            landscapeLibrarySplitRatio = enumOr(o.optString("lsLibRatio"), d.landscapeLibrarySplitRatio),
+            landscapeSwapLibraryPreview = o.optBoolean("lsLibSwap", d.landscapeSwapLibraryPreview),
+            landscapeShowPreviewCard = o.optBoolean("lsPrevShow", d.landscapeShowPreviewCard),
+            landscapeTabBarStyle = enumOr(o.optString("lsTabStyle"), d.landscapeTabBarStyle),
+            landscapeCompactHeader = o.optBoolean("lsCompactHdr", d.landscapeCompactHeader),
+            landscapeShowTextBannerShortcut = o.optBoolean("lsBannerBtn", d.landscapeShowTextBannerShortcut),
+            landscapeImmersiveHideBars = o.optBoolean("lsImmersive", d.landscapeImmersiveHideBars),
+            landscapePreviewDensity = enumOr(o.optString("lsPrevDens"), d.landscapePreviewDensity),
+            landscapePreviewArtworkScale = o.optDouble("lsPrevArtScl", d.landscapePreviewArtworkScale.toDouble()).toFloat().coerceIn(0.75f, 1.35f),
+            landscapePreviewAmbientTint = o.optBoolean("lsPrevTint", d.landscapePreviewAmbientTint),
+            landscapePreviewShowVisualizer = o.optBoolean("lsPrevViz", d.landscapePreviewShowVisualizer),
+            landscapePreviewShowSeekbar = o.optBoolean("lsPrevSeek", d.landscapePreviewShowSeekbar),
+            landscapePreviewShowShuffleRepeat = o.optBoolean("lsPrevSR", d.landscapePreviewShowShuffleRepeat),
+            landscapePreviewShowBoostPill = o.optBoolean("lsPrevBoost", d.landscapePreviewShowBoostPill),
+            landscapeExpandAnimation = enumOr(o.optString("lsExpAnim"), d.landscapeExpandAnimation),
+            landscapeBgDepthParallax = o.optBoolean("lsBgParallax", d.landscapeBgDepthParallax),
+            landscapeLyricsSplitRatio = enumOr(o.optString("lsLyrRatio"), d.landscapeLyricsSplitRatio),
+            notifRenderMode = enumOr(o.optString("nRender"), d.notifRenderMode),
+            notifActionOrder = NotificationActionType.parseOrder(o.optString("nOrder")),
+            notifVisibleActions = NotificationActionType.parseList(o.optString("nVis")),
+            notifBgStyle = enumOr(o.optString("nBg"), d.notifBgStyle),
+            notifTimeFormat = enumOr(o.optString("nTime"), d.notifTimeFormat),
+            notifCompactView = o.optBoolean("nCompact", d.notifCompactView),
+            fullScreenLyricsPreset = enumOr(o.optString("fsLyrPreset"), d.fullScreenLyricsPreset),
+            fullScreenLyricsWeight = enumOr(o.optString("fsLyrWeight"), d.fullScreenLyricsWeight),
+            fullScreenLyricsSizeSp = o.optDouble("fsLyrSize", d.fullScreenLyricsSizeSp.toDouble()).toFloat().coerceIn(18f, 44f),
+            fullScreenLyricsAlignment = enumOr(o.optString("fsLyrAlign"), d.fullScreenLyricsAlignment),
+            bannerPreset = enumOr(o.optString("bnPreset"), d.bannerPreset),
+            bannerColorHex = o.optString("bnColor", d.bannerColorHex).ifBlank { d.bannerColorHex },
+            bannerSpeed = o.optDouble("bnSpeed", d.bannerSpeed.toDouble()).toFloat().coerceIn(0.3f, 3.0f),
+            bannerFontScale = o.optDouble("bnFontScale", d.bannerFontScale.toDouble()).toFloat().coerceIn(0.25f, 0.95f),
+            bannerPortraitMode = o.optBoolean("bnPortrait", d.bannerPortraitMode),
+            bannerMirrorText = o.optBoolean("bnMirror", d.bannerMirrorText),
+            bannerSavedPhrases = bnSaved.take(16),
+            bannerHistory = bnHist.take(12),
+            proOptions = ProCustomizations.fromJsonObject(o.optJSONObject("proOpts"))
         )
     }
 

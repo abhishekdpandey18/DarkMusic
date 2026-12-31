@@ -670,6 +670,8 @@ class PreferencesRepository(private val context: Context) {
             put("accentOption", prefs.accentOption.name)
             put("npBgStyle", prefs.nowPlayingBgStyle.name)
             put("tabOrder", prefs.tabOrder.joinToString(",") { it.name })
+            put("trackSortOption", prefs.trackSortOption.name)
+            put("trackSortAscending", prefs.trackSortAscending)
             put("skipSilence", prefs.skipSilence)
             put("smartVolume", prefs.smartVolume)
             put("ignoreShortClips", prefs.ignoreShortClipsEnabled)
@@ -678,10 +680,29 @@ class PreferencesRepository(private val context: Context) {
             put("autoResume", prefs.autoResumeOnReconnect)
             put("shakeToSkip", prefs.shakeToSkipEnabled)
             put("shakeSensitivity", prefs.shakeSensitivity.toDouble())
+            put("headsetSingleClick", prefs.headsetSingleClick.name)
+            put("headsetDoubleClick", prefs.headsetDoubleClick.name)
+            put("headsetTripleClick", prefs.headsetTripleClick.name)
             put("drivingMode", prefs.drivingModeEnabled)
             put("ramTier", prefs.ramTier.name)
             put("ramSetupDone", prefs.hasCompletedRamSetup)
             put("lightweightMode", prefs.lightweightMode)
+            put("gestures", JSONObject().apply {
+                val g = prefs.gestures
+                put("artSwipeLeft", g.artSwipeLeft.name)
+                put("artSwipeRight", g.artSwipeRight.name)
+                put("artSwipeUp", g.artSwipeUp.name)
+                put("artSwipeDown", g.artSwipeDown.name)
+                put("artDoubleTap", g.artDoubleTap.name)
+                put("artLongPress", g.artLongPress.name)
+                put("miniSwipeLeft", g.miniSwipeLeft.name)
+                put("miniSwipeRight", g.miniSwipeRight.name)
+                put("miniSwipeUp", g.miniSwipeUp.name)
+                put("miniSwipeDown", g.miniSwipeDown.name)
+                put("miniDoubleTap", g.miniDoubleTap.name)
+                put("miniLongPress", g.miniLongPress.name)
+            })
+            put("smartRules", StudioConfigJsonCodec.encodeRules(smartRules.first()))
 
             put("dsp", JSONObject().apply {
                 val d = prefs.dsp
@@ -747,6 +768,7 @@ class PreferencesRepository(private val context: Context) {
         put("bgCrop", s.bgCropMode.name)
         put("blendedMode", s.blendedSkinMode)
         put("materialYouSrc", s.materialYouSource.name)
+        put("activeSkinSlot", s.activeSkinSlot)
         put("textColorMode", s.textColorMode.name)
         put("textPrimaryHex", s.customPrimaryTextHex)
         put("textSecondaryHex", s.customSecondaryTextHex)
@@ -810,6 +832,7 @@ class PreferencesRepository(private val context: Context) {
             bgCropMode = s.optString("bgCrop").enumOrNull<BgCropMode>() ?: BgCropMode.FILL,
             blendedSkinMode = s.optBoolean("blendedMode", false),
             materialYouSource = s.optString("materialYouSrc").enumOrNull<MaterialYouSource>() ?: MaterialYouSource.ALBUM_ART,
+            activeSkinSlot = s.optInt("activeSkinSlot", 0),
             textColorMode = s.optString("textColorMode").enumOrNull<TextColorMode>() ?: TextColorMode.AUTO,
             customPrimaryTextHex = s.optString("textPrimaryHex", ""),
             customSecondaryTextHex = s.optString("textSecondaryHex", ""),
@@ -863,12 +886,23 @@ class PreferencesRepository(private val context: Context) {
         obj.optString("accentOption").enumOrNull<AccentOption>()?.let { setAccentOption(it) }
         obj.optString("npBgStyle").enumOrNull<NowPlayingBgStyle>()?.let { setNowPlayingBgStyle(it) }
         obj.optString("tabOrder").takeIf { it.isNotBlank() }?.let { setTabOrder(LibraryTab.fromStorageString(it)) }
+        obj.optString("trackSortOption").enumOrNull<TrackSortOption>()?.let { sortOpt ->
+            setTrackSort(sortOpt, obj.optBoolean("trackSortAscending", false))
+        }
         if (obj.has("skipSilence")) setSkipSilence(obj.optBoolean("skipSilence"))
         if (obj.has("smartVolume")) setSmartVolume(obj.optBoolean("smartVolume"))
         if (obj.has("ignoreShortClips")) setIgnoreShortClips(obj.optBoolean("ignoreShortClips"), obj.optInt("shortClipThreshold", 30))
         if (obj.has("autoPause")) setAutoPauseOnDisconnect(obj.optBoolean("autoPause", true))
         if (obj.has("autoResume")) setAutoResumeOnReconnect(obj.optBoolean("autoResume", false))
         if (obj.has("shakeToSkip")) setShakeToSkip(obj.optBoolean("shakeToSkip", false), obj.optDouble("shakeSensitivity", 2.4).toFloat())
+        if (obj.has("headsetSingleClick") || obj.has("headsetDoubleClick") || obj.has("headsetTripleClick")) {
+            val cur = preferences.first()
+            setHeadsetActions(
+                single = obj.optString("headsetSingleClick").enumOrNull<HeadsetClickAction>() ?: cur.headsetSingleClick,
+                double = obj.optString("headsetDoubleClick").enumOrNull<HeadsetClickAction>() ?: cur.headsetDoubleClick,
+                triple = obj.optString("headsetTripleClick").enumOrNull<HeadsetClickAction>() ?: cur.headsetTripleClick
+            )
+        }
         if (obj.has("drivingMode")) setDrivingMode(obj.optBoolean("drivingMode", false))
         obj.optString("ramTier").enumOrNull<DeviceRamTier>()?.let { tier ->
             setRamProfile(
@@ -876,6 +910,28 @@ class PreferencesRepository(private val context: Context) {
                 markSetupComplete = obj.optBoolean("ramSetupDone", true),
                 lightweightOverride = if (obj.has("lightweightMode")) obj.optBoolean("lightweightMode") else null
             )
+        }
+        obj.optJSONObject("gestures")?.let { g ->
+            val d = GestureMap()
+            saveGestures(
+                GestureMap(
+                    artSwipeLeft = g.optString("artSwipeLeft").enumOrNull<GestureAction>() ?: d.artSwipeLeft,
+                    artSwipeRight = g.optString("artSwipeRight").enumOrNull<GestureAction>() ?: d.artSwipeRight,
+                    artSwipeUp = g.optString("artSwipeUp").enumOrNull<GestureAction>() ?: d.artSwipeUp,
+                    artSwipeDown = g.optString("artSwipeDown").enumOrNull<GestureAction>() ?: d.artSwipeDown,
+                    artDoubleTap = g.optString("artDoubleTap").enumOrNull<GestureAction>() ?: d.artDoubleTap,
+                    artLongPress = g.optString("artLongPress").enumOrNull<GestureAction>() ?: d.artLongPress,
+                    miniSwipeLeft = g.optString("miniSwipeLeft").enumOrNull<GestureAction>() ?: d.miniSwipeLeft,
+                    miniSwipeRight = g.optString("miniSwipeRight").enumOrNull<GestureAction>() ?: d.miniSwipeRight,
+                    miniSwipeUp = g.optString("miniSwipeUp").enumOrNull<GestureAction>() ?: d.miniSwipeUp,
+                    miniSwipeDown = g.optString("miniSwipeDown").enumOrNull<GestureAction>() ?: d.miniSwipeDown,
+                    miniDoubleTap = g.optString("miniDoubleTap").enumOrNull<GestureAction>() ?: d.miniDoubleTap,
+                    miniLongPress = g.optString("miniLongPress").enumOrNull<GestureAction>() ?: d.miniLongPress
+                )
+            )
+        }
+        if (obj.has("smartRules")) {
+            saveSmartRules(StudioConfigJsonCodec.decodeRules(obj.optString("smartRules")))
         }
 
         obj.optJSONObject("dsp")?.let { d ->
